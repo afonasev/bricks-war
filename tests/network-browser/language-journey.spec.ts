@@ -12,7 +12,7 @@ async function boot(context:BrowserContext,locale:string){
 async function readable(page:Page){
  await expect.poll(()=>page.evaluate(()=>{
   const modal=document.querySelector('[data-network-preferences]');
-  const painted=(e:HTMLElement)=>{const r=e.getBoundingClientRect();let left=r.left,right=r.right,top=r.top,bottom=r.bottom;if(modal){for(let p=e.parentElement;p;p=p.parentElement){const c=getComputedStyle(p),b=p.getBoundingClientRect();if(/auto|scroll|hidden|clip/.test(c.overflowX)){left=Math.max(left,b.left);right=Math.min(right,b.right);}if(/auto|scroll|hidden|clip/.test(c.overflowY)){top=Math.max(top,b.top);bottom=Math.min(bottom,b.bottom);}}}return {left,right,top,bottom};};
+  const painted=(e:HTMLElement)=>{const r=e.getBoundingClientRect();let left=r.left,right=r.right,top=r.top,bottom=r.bottom;if(modal||e.closest('.network-lobby-scroll,.network-create-fields')){for(let p=e.parentElement;p;p=p.parentElement){const c=getComputedStyle(p),b=p.getBoundingClientRect();if(/auto|scroll|hidden|clip/.test(c.overflowX)){left=Math.max(left,b.left);right=Math.min(right,b.right);}if(/auto|scroll|hidden|clip/.test(c.overflowY)){top=Math.max(top,b.top);bottom=Math.min(bottom,b.bottom);}}}return {left,right,top,bottom};};
   const visible=(e:HTMLElement)=>{const r=painted(e);return (!modal||modal.contains(e))&&r.right>r.left&&r.bottom>r.top&&getComputedStyle(e).visibility!=='hidden';};
   const nodes=[...document.querySelectorAll<HTMLElement>('[data-network-preferences] button,[data-network-preferences] label,[data-network-preferences] h2,[data-network-preferences] .menu-select-value,.network-screen button,.network-screen label,.network-screen strong,.network-screen h1,.network-screen h2,.network-screen .menu-select-value,.network-pause-panel button,.network-field-heading b,.network-field-heading strong')].filter(visible);
   const issues=nodes.flatMap(e=>{const r=e.getBoundingClientRect();const range=document.createRange();range.selectNodeContents(e);const t=range.getBoundingClientRect();return e.scrollWidth>e.clientWidth+2||e.scrollHeight>e.clientHeight+2||r.left< -1||r.right>innerWidth+1||t.left<r.left-2||t.right>r.right+2?[`${e.tagName}:${e.textContent}`]:[];});
@@ -23,7 +23,7 @@ async function readable(page:Page){
 }
 async function shotSizes(page:Page,locale:string,state:string){
  await mkdir(shots,{recursive:true});
- for(const [width,height] of [[1440,960],[1280,480],[390,844]] as const){await page.setViewportSize({width,height});if(state==='network-preferences'){const audit=await page.locator('[data-network-preferences] input,[data-network-preferences] button').evaluateAll(es=>es.map(e=>{const r=e.getBoundingClientRect(),p=e.closest('.pause-preferences-scroll'),c=p?.getBoundingClientRect();return {tag:e.tagName,text:e.textContent,rect:{x:r.x,y:r.y,width:r.width,height:r.height},scrollClip:c?{top:c.top,bottom:c.bottom,overflow:getComputedStyle(p!).overflowY}:null};}));await writeFile(`${shots}/${locale}-${state}-${width}x${height}-geometry.json`,JSON.stringify(audit,null,2));}await page.screenshot({path:`${shots}/${locale}-${state}-${width}x${height}.png`,fullPage:!['arena','pause','network-preferences'].includes(state)});await readable(page);if(locale!=='ru'){const text=await page.locator('.network-screen,.network-arena').innerText();expect(text).not.toMatch(/[А-Яа-яЁё]/);const labels=await page.locator('[aria-label]').evaluateAll(es=>es.filter(e=>e.getClientRects().length>0).map(e=>e.getAttribute('aria-label')).join(' '));expect(labels).not.toMatch(/[А-Яа-яЁё]/);}await page.screenshot({path:`${shots}/${locale}-${state}-${width}x${height}.png`,fullPage:!['arena','pause','network-preferences'].includes(state)});}
+ for(const [width,height] of [[1440,960],[1280,480],[390,844]] as const){await page.setViewportSize({width,height});if(state==='network-preferences'){const audit=await page.locator('[data-network-preferences] input,[data-network-preferences] button').evaluateAll(es=>es.map(e=>{const r=e.getBoundingClientRect(),p=e.closest('.pause-preferences-scroll'),c=p?.getBoundingClientRect();return {tag:e.tagName,text:e.textContent,rect:{x:r.x,y:r.y,width:r.width,height:r.height},scrollClip:c?{top:c.top,bottom:c.bottom,overflow:getComputedStyle(p!).overflowY}:null};}));await writeFile(`${shots}/${locale}-${state}-${width}x${height}-geometry.json`,JSON.stringify(audit,null,2));}await page.screenshot({path:`${shots}/${locale}-${state}-${width}x${height}.png`,fullPage:!['arena','pause','network-preferences'].includes(state)});await readable(page);if(locale!=='ru'){const text=await page.locator('#app > main:is(.network-screen,.network-arena)').innerText();expect(text).not.toMatch(/[А-Яа-яЁё]/);const labels=await page.locator('[aria-label]').evaluateAll(es=>es.filter(e=>e.getClientRects().length>0).map(e=>e.getAttribute('aria-label')).join(' '));expect(labels).not.toMatch(/[А-Яа-яЁё]/);}await page.screenshot({path:`${shots}/${locale}-${state}-${width}x${height}.png`,fullPage:!['arena','pause','network-preferences'].includes(state)});}
 }
 for(const locale of locales)test(`real network language lifecycle ${locale}`,async({browser,baseURL})=>{
  const hostContext=await browser.newContext({baseURL,locale:'ru-RU',viewport:{width:1440,height:960}});
@@ -117,6 +117,7 @@ for(const locale of locales)test(`network Battle and team rule forms ${locale}`,
   await pickValue(page,'#network-create-rules [name="durationMinutes"]','7');
   await shotSizes(page,locale,'battle-rules-create');
   await page.locator('#network-form button[type="submit"]').click();await openNetworkProfile(page);await expect(page.locator('#network-profile')).toBeVisible();
+  await page.locator('.network-rules-summary').click();
   await expect(page.locator('#network-rules [name="durationMinutes"]')).toHaveValue('7');
   await pickValue(page,'#network-rules [name="mode"]','team-battle');await expect(page.locator('#network-team')).toBeVisible();
   await page.locator('[data-net-action="ai-add"]').click();await expect(page.locator('[data-kind="ai"]')).toHaveCount(1);await page.locator('.network-ai-editor summary').click();
@@ -147,7 +148,13 @@ test('network preferences switch language without reconnecting or leaking keyboa
   expect(await guest.evaluate(()=>localStorage.getItem('bricks-network-seat-v1'))).toBe(credential);expect(await guest.locator('.network-arena').getAttribute('data-match-id')).toBe(matchId);expect(sockets).toBe(1);
   const before=Number(await guest.locator('.network-arena').getAttribute('data-confirmed-x'));await guest.keyboard.down('d');await expect.poll(async()=>Number(await guest.locator('.network-arena').getAttribute('data-confirmed-x'))).toBeGreaterThan(before);await guest.keyboard.up('d');
   await guest.locator('[data-net-action="pause"]:visible').click();await expect(guest.locator('#network-pause h2')).toHaveText(networkUiText('paused','ja'));
-  await guest.locator('[data-net-action="list"]').click();await guest.locator('[data-net-action="preferences"]').click();await pickValue(guest,'[data-network-preferences] [data-language]','de');await guest.locator('[data-network-prefs-back]').click();
+  // The list has no Settings shortcut. Use the active match's pause menu, then verify the list in the new locale.
+  await guest.locator('[data-net-action="preferences"]').click();
+  await pickValue(guest,'[data-network-preferences] [data-language]','de');
+  await guest.locator('[data-network-prefs-back]').click();
+  await expect(guest.locator('#network-pause h2')).toHaveText(networkUiText('paused','de'));
+  await guest.locator('[data-net-action="list"]').click();
+  await expect(guest.locator('[data-net-action="preferences"]')).toHaveCount(0);
   await expect(guest.locator('.network-screen h1')).toHaveText(networkText('online','de'));await expect(host.locator('html')).toHaveAttribute('lang','en');await expect(guest.locator('html')).toHaveAttribute('lang','de');
  }finally{for(const c of contexts)await c.close();}
 });

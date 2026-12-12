@@ -1,151 +1,149 @@
-.network-screen[data-network-view="lobby"] .network-roster {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 9px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+/* Same slot, same colour in the lobby and in the final standings. */
+.network-workshop .network-roster {list-style:none;padding:0;margin:0}
+.network-workshop .network-roster > li {
+  --seat-surface:#edf5cf;--seat-line:#83a32f;--seat-depth:#648021;
+  min-width:0;overflow-wrap:anywhere;display:grid;align-items:center;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px 8px;padding:12px 16px;
+  border:2px solid var(--seat-line);border-bottom:6px solid var(--seat-depth);border-radius:17px;
+  background:linear-gradient(145deg,#fffff5,var(--seat-surface));box-shadow:inset 0 2px #fff,0 5px 8px #67451e26;color:#193f70;
 }
-
-.network-screen[data-network-view="lobby"] .network-roster > li {
-  --seat-surface: #e9f7c9;
-  --seat-line: #90b94b;
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  min-height: 66px;
-  padding: 9px 11px;
-  border: 2px solid var(--seat-line);
-  border-radius: 16px;
-  background: var(--seat-surface);
-  box-shadow: 0 4px 10px rgba(31, 71, 116, .09), inset 0 1px rgba(255, 255, 255, .8);
-  color: #123564;
+.network-workshop .network-roster [data-slot="1"] {--seat-surface:#dceff9;--seat-line:#168fca;--seat-depth:#176c9c}
+.network-workshop .network-roster [data-slot="2"] {--seat-surface:#f0e2fa;--seat-line:#a16bd0;--seat-depth:#794a9f}
+.network-workshop .network-roster [data-slot="3"] {--seat-surface:#ffebd2;--seat-line:#ef8050;--seat-depth:#b85833}
+.network-workshop .network-roster [data-slot="4"] {--seat-surface:#cff3ef;--seat-line:#3baca7;--seat-depth:#217f78}
+.network-workshop .network-roster [data-slot="5"] {--seat-surface:#ffe3ed;--seat-line:#ca6492;--seat-depth:#a93768}
+.network-workshop .network-roster [data-slot="6"] {--seat-surface:#fff2c4;--seat-line:#d7a336;--seat-depth:#97641d}
+.network-workshop .network-roster [data-slot="7"] {--seat-surface:#dfe6fe;--seat-line:#687cce;--seat-depth:#4959a0}
+#app.network-root .network-workshop {
+  & .network-roster-area {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;align-items:stretch}
+  & .network-roster-area > .network-roster {display:contents}
+  @media(min-width:761px) and (min-height:601px), (min-width:901px) {
+    & .network-roster-area li {grid-template-rows:auto auto 84px minmax(44px,1fr)}
+  }
+  & :is(.network-seat-heading,.network-seat-copy,.network-piece-well,.network-ai-editor,details[open]) {grid-column:1/-1}
+  & .network-seat-heading {display:flex;justify-content:space-between;gap:6px;color:var(--seat-depth);text-transform:uppercase;letter-spacing:.07em;font-size:11px;font-weight:bold}
+  & .network-seat-copy strong {font-size:22px;line-height:1.15;color:#204875}
+  & .network-seat-state {justify-self:end;text-align:right;font-size:14px;font-weight:bold;color:#905810}
+  & [data-ready="true"] .network-seat-state {color:#456b16}
+  & [data-ready="true"] .network-seat-state::before {content:"✓ "}
+  & [data-own="true"] :is(.network-seat-state,.network-piece-label) {display:none}
+  & .network-piece-well {
+    height:84px;display:grid;place-items:center;border:1px solid #cdbd9466;border-radius:12px;
+    background:linear-gradient(90deg,#a2875220 1px,transparent 1px),linear-gradient(#a2875220 1px,transparent 1px),#fff8e6a0;
+    background-size:22px 22px;box-shadow:inset 0 3px 8px #70502715;
+  }
+  & .network-piece {position:relative;width:102px;height:68px;display:block;filter:drop-shadow(0 3px 2px #56392233)}
+  & .network-piece i {position:absolute;width:33.333%;height:50%;background:var(--network-atlas) 50% 50%/300% 300%}
+  & .network-piece b {position:absolute;left:50%;top:20%;transform:translateX(-50%);color:white;font-size:22px;text-shadow:0 2px 2px #174e80}
+  & .network-piece-label {font-size:14px;color:#425b74;margin:0}
+  & .network-card-ready {display:grid;justify-self:end;align-content:center;gap:2px;min-width:0;margin:0;padding:7px 10px}
+  & .network-card-ready small {font-size:11px;font-weight:400;color:inherit}
+  & details {min-width:0;max-width:100%;margin:0;padding:0;border:0;background:none;box-shadow:none}
+  & details[open] + .network-card-ready {grid-column:1/-1}
+  & summary {display:grid;place-items:center;cursor:pointer;color:#193f70;font-size:14px;font-weight:bold;min-height:44px;padding:7px 4px;border:1px solid #bd935f;border-bottom:3px solid #b08049;border-radius:10px;background:linear-gradient(#fffdf6,#ffedcd);line-height:1.25;overflow-wrap:anywhere}
+  & details[open] > summary {margin-bottom:10px;background:#ffe8b7}
+  & .network-roster :is(#network-profile,[data-network-ai]) {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;align-items:start}
+  & .network-roster details:not([open]) > :is(#network-profile,[data-network-ai]) {display:none}
+  & .network-ai-actions {display:flex;flex-wrap:wrap;gap:8px;margin:0}
+  & .network-ai-actions button {flex:1 1 140px;min-width:0;white-space:normal}
+  & .network-empty-seat {display:grid;align-content:center;justify-items:center;gap:10px;padding:12px;border:2px dashed #b48b5e;border-radius:17px;background:#fff6e488;min-width:0}
+  & .network-empty-seat > span {font-size:34px;color:#ad6536}
+  & .network-empty-seat > p {font-size:13px;color:#72583b;text-align:center;margin:0}
+  & .network-empty-seat:has(button:disabled) {grid-column:1/-1;display:flex;justify-content:center;padding:0;border:0;background:none}
+  & .network-roster-area[data-full="true"] .network-empty-seat {display:none}
+  & .network-empty-seat:has(button:disabled) > :is(span,p) {display:none}
+  & .network-lobby-footer {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;flex:none;margin-top:8px}
+  & .network-start-reason {grid-area:1/2;font-size:15px;font-weight:bold;color:#765332;text-align:right;margin:0;overflow-wrap:anywhere}
+  & .network-lobby-footer .network-actions {display:contents}
+  & .network-lobby-footer [data-net-action="start"] {width:min(220px,25vw);min-height:50px;font-size:19px;grid-area:1/3}
+  & .network-lobby-footer [data-net-action="leave"] {grid-area:1/1}
+  & .network-roster-area[data-teams="true"] {grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  & .network-team-group {min-width:0;padding:10px;border:1px solid #a67746;border-bottom:5px solid #9f6b37;border-radius:18px;background:#c0e9f67d}
+  & .network-team-group[data-team="team-2"] {background:#ffc49e8c}
+  & .network-team-group h3 {font-size:18px;text-align:center;margin:0 0 10px}
+  & .network-team-group > .network-roster {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  & [data-teams="true"] .network-empty-seat {grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:center}
+  & ol.network-roster {display:grid;gap:9px;max-width:1040px;margin:0 auto 18px}
+  & ol.network-roster > li {grid-template-columns:1fr auto;font-size:18px}
+  & ol.network-roster + .network-actions {justify-content:center}
 }
-
-.network-screen[data-network-view="lobby"] .network-roster > li:nth-child(4n + 2) {
-  --seat-surface: #d9f5f8;
-  --seat-line: #61b8c3;
+@media(max-width:1050px) {
+  #app.network-root .network-workshop .network-roster-area {grid-template-columns:repeat(3,minmax(0,1fr))}
 }
-
-.network-screen[data-network-view="lobby"] .network-roster > li:nth-child(4n + 3) {
-  --seat-surface: #efe3fb;
-  --seat-line: #b292d5;
-}
-
-.network-screen[data-network-view="lobby"] .network-roster > li:nth-child(4n + 4) {
-  --seat-surface: #ffe4d8;
-  --seat-line: #d9967e;
-}
-
-.network-screen[data-network-view="lobby"] .network-roster .network-seat-number {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  box-sizing: border-box;
-  border: 2px solid var(--seat-line);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, .72);
-  color: #123564;
-  font-size: 14px;
-  font-weight: 900;
-  font-variant-numeric: tabular-nums;
-}
-
-.network-screen[data-network-view="lobby"] .network-roster .network-seat-copy {
-  display: grid;
-  justify-items: start;
-  gap: 3px;
-  min-width: 0;
-}
-
-.network-screen[data-network-view="lobby"] .network-roster .network-seat-copy > strong {
-  max-width: 100%;
-  color: #123564;
-  font-size: 16px;
-  line-height: 1.2;
-  overflow-wrap: anywhere;
-}
-
-.network-screen[data-network-view="lobby"] .network-roster .network-seat-copy > small {
-  max-width: 100%;
-  color: #34567b;
-  font-size: 14px;
-  line-height: 1.2;
-  overflow-wrap: anywhere;
-}
-
-.network-screen[data-network-view="lobby"] .network-roster .network-seat-state {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 3px 8px;
-  border: 1px solid rgba(18, 53, 100, .24);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, .72);
-  color: #123564;
-  font-size: 14px;
-  font-weight: 800;
-  line-height: 1.2;
-  overflow-wrap: anywhere;
-}
-
-.network-screen[data-network-view="lobby"] .network-roster > li[data-ready="true"] .network-seat-state {
-  border-color: #78aa18;
-  background: #f5ffdf;
-  color: #355f0a;
-}
-
-.network-screen[data-network-view="lobby"] .network-roster > li[data-ready="false"] .network-seat-state {
-  border-color: #cf8b73;
-  background: #fff5ef;
-  color: #853f31;
-}
-
-@media (min-width: 601px) {
-  .network-screen[data-network-view="lobby"] .network-roster {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@media(max-width:760px),(max-width:900px) and (max-height:600px) {
+  #app.network-root .network-workshop {
+    & .network-roster-area, & .network-roster-area[data-teams="true"], & .network-team-group > .network-roster {grid-template-columns:minmax(0,1fr);gap:6px}
+    & .network-team-group:has([data-own="true"]), & .network-roster-area li[data-own="true"] {order:-1}
+    & .network-roster > li {padding:8px 12px;border-bottom-width:4px;gap:5px 9px;border-radius:14px}
+    & .network-seat-copy strong {font-size:20px}
+    & li[data-own="true"] .network-seat-heading {font-size:10px;grid-area:1/1/2/2}
+    & li[data-own="true"] .network-seat-copy {grid-area:2/1}
+    & .network-seat-copy {grid-column:1}
+    & li[data-own="true"] {grid-template-columns:minmax(0,1fr) 32%}
+    & li[data-own="true"] .network-piece-well {grid-area:1/2/3/3;height:59px}
+    & li[data-own="true"] .network-piece {width:75px;height:50px}
+    & .network-personal-panel:not([open]) {justify-self:start}
+    & summary {padding-inline:10px}
+    & li[data-own="false"] {grid-template-columns:45px minmax(0,1fr) fit-content(36%);min-height:45px;padding:4px 10px}
+    & [data-own="false"] :is(.network-seat-heading,.network-piece-label) {display:none}
+    & [data-own="false"] .network-seat-copy {grid-column:2}
+    & [data-own="false"] strong {font-size:16px}
+    & [data-own="false"] .network-piece-well {grid-area:1/1;height:30px;background:none;border:0;box-shadow:none}
+    & [data-own="false"] .network-piece {width:45px;height:30px}
+    & .network-piece b {font-size:14px}
+    & .network-seat-state {font-size:13px}
+    & .network-empty-seat {display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px;padding:6px}
+    & .network-empty-seat > span {display:none}
+    & .network-lobby-footer {grid-template-columns:1fr 1fr;gap:7px;margin-top:6px}
+    & .network-start-reason {grid-area:1/1/2/-1;text-align:center;font-size:13px}
+    & .network-lobby-footer [data-net-action="start"] {grid-area:2/2;width:100%;min-height:48px;font-size:16px}
+    & .network-lobby-footer [data-net-action="leave"] {grid-area:2/1;justify-self:start}
+    & ol.network-roster > li {grid-template-columns:minmax(0,1fr);gap:3px;font-size:15px}
   }
 }
+.network-root > .profile-choice-backdrop {z-index:510}
 
-.network-roster-hint { margin: 0 0 14px; line-height: 1.4; }
-.network-ai-editor { grid-column: 1 / -1; min-width: 0; width: 100%; }
-.network-ai-editor summary { cursor: pointer; padding: 8px 0; font-weight: 800; color: #123564; }
-.network-ai-editor form { display: grid; gap: 12px; padding-top: 8px; min-width: 0; }
-.network-ai-editor label, .network-ai-editor textarea { min-width: 0; max-width: 100%; }
-.network-ai-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-#app.network-root .network-ai-actions button { flex: 1 1 140px; min-width: 0; white-space: normal; }
-.network-ai-editor:not([open]) > form { display: none; }
-.network-screen[data-network-view="lobby"] .network-roster { align-items: start; }
-
-#app.network-root .network-screen #network-form {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: start;
-  gap: 18px;
-}
-#app.network-root .network-screen #network-create-rules {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-column: 1 / -1;
-  gap: 14px 18px;
-}
-#app.network-root .network-screen #network-form .network-actions { grid-column: 1 / -1; }
-#app.network-root .network-screen #network-rules {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-}
-#app.network-root .network-screen #network-rules > label { grid-column: auto; }
-#app.network-root .network-screen #network-rules > button { grid-column: 1 / -1; }
-@media (max-width: 600px) {
-  #app.network-root .network-screen #network-form,
-  #app.network-root .network-screen #network-create-rules,
-  #app.network-root .network-screen #network-rules { grid-template-columns: minmax(0, 1fr); }
+/* Only the heading and cards scroll. Reserve space for the controller hint. */
+#app.network-root .network-screen.network-workshop.release-screen[data-network-view="lobby"] {
+  & .network-lobby-scroll {flex:1;min-height:0;overflow:auto;scroll-padding-block:6px}
+  & .network-content {overflow:visible;padding-bottom:5px}
+  & .menu-metadata-footer {margin:0;padding:4px 0 max(10px,env(safe-area-inset-bottom))}
+  & .menu-metadata-footer .release-footer-actions {margin-bottom:0}
 }
 
-/* Network pause uses layer500; its child settings/confirmation dialogs must receive input above it. */
-.network-root > .profile-choice-backdrop { z-index: 510; }
+#app.network-root .network-workshop {
+  & .network-result-columns {
+    display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding-inline:calc(var(--network-result-inset) + 2px);
+  }
+  & .network-result-team-totals {text-align:center;margin:0 0 8px}
+  & ol.network-results-roster {grid-template-columns:minmax(0,1fr);max-width:none;margin:0;gap:7px}
+  & ol.network-results-roster > li {
+    display:grid;grid-template-columns:1.75rem 62px minmax(0,1fr) max-content;gap:10px;
+    align-items:center;padding:6px var(--network-result-inset);min-height:50px;
+  }
+  & ol.network-results-roster li .network-piece-well {
+    grid-area:auto;width:60px;height:40px;border:0;background:none;box-shadow:none;
+  }
+  & ol.network-results-roster li .network-piece {width:60px;height:40px}
+  & .network-result-rank {text-align:center;font-weight:bold}
+  & .network-result-identity {display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 9px;min-width:0}
+  & .network-result-identity span {font-size:13px}
+  & .network-result-identity strong {font-size:clamp(16px,1.8vw,22px)}
+  & .network-result-time {white-space:nowrap}
+  & .network-result-score {text-align:right}
+  & .network-results-actions {display:flex;justify-content:space-between;flex:none;gap:10px;margin-top:8px}
+  & .network-results-actions button {max-width:50%;white-space:normal;overflow-wrap:anywhere}
+  & .network-results-actions [data-net-action="lobby"] {min-width:min(220px,40%)}
+}
+#app.network-root .network-screen[data-network-view="results"] {--network-result-inset:clamp(8px,1.4vw,16px)}
+#app.network-root .network-screen[data-network-view="results"] > .menu-metadata-footer {margin:0;padding-block:4px 8px}
+#app.network-root .network-screen[data-network-view="results"] > .menu-metadata-footer .release-footer-actions {margin:0}
+@media(max-width:480px) {
+  #app.network-root .network-workshop ol.network-results-roster > li {
+    grid-template-columns:18px 45px minmax(0,1fr) max-content;gap:6px;
+  }
+  #app.network-root .network-workshop ol.network-results-roster li :is(.network-piece-well,.network-piece) {
+    width:45px;height:30px;
+  }
+  #app.network-root .network-workshop .network-result-identity strong {flex-basis:100%}
+}

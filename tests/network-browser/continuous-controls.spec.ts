@@ -5,7 +5,7 @@ import {mkdir,writeFile} from 'node:fs/promises';
 
 for(const oneWay of [[50,100],[175,225]] as const)test(`continuous own lifecycle with one-way ${oneWay[0]}-${oneWay[1]}ms`,async({browser,baseURL})=>{
   const relay=await delayRelay(baseURL!,()=>{},()=>{},{oneWayMs:oneWay,compression:true});
-  const contexts=await Promise.all([browser.newContext({baseURL,viewport:{width:1440,height:960}}),browser.newContext({baseURL,viewport:{width:390,height:844}})]);
+  const contexts=await Promise.all([browser.newContext({baseURL,locale:'ru-RU',viewport:{width:1440,height:960}}),browser.newContext({baseURL,locale:'ru-RU',viewport:{width:390,height:844}})]);
   await contexts[1]!.addInitScript(({url})=>{const Native=window.WebSocket;window.WebSocket=class extends Native{
     constructor(target:string|URL,protocols?:string|string[]){super(new URL(target,location.href).pathname==='/network/socket'?url:target,protocols);}
   };},{url:relay.url});
@@ -15,7 +15,7 @@ for(const oneWay of [[50,100],[175,225]] as const)test(`continuous own lifecycle
   for(const page of [host!,guest!])page.on('pageerror',e=>errors.push(e.message));
   const room=`Smooth ${Date.now()}`;
   try {
-    for(const page of [host!,guest!]){await page.goto('/');await page.getByRole('button',{name:/^Сетевая игра/}).click();}
+    for(const page of [host!,guest!]){await page.goto('/?muted=1');await page.getByRole('button',{name:/^Сетевая игра/}).click();}
     await host!.getByRole('button',{name:'Создать лобби',exact:true}).click();await host!.getByLabel('Название лобби').fill(room);await host!.getByLabel('Ваше имя',{exact:true}).fill('Host');await host!.getByRole('button',{name:'Создать',exact:true}).click();
     await expect(host!.getByRole('heading',{name:room})).toBeVisible();
     await guest!.locator('.network-lobby').filter({hasText:room}).getByRole('button',{name:'Войти'}).click();await guest!.getByLabel('Ваше имя',{exact:true}).fill('Guest');await guest!.getByRole('button',{name:'Войти',exact:true}).click();

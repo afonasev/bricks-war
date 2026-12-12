@@ -27,7 +27,7 @@ export interface InputEnvelope {
 }
 export type ClientCommand = InputEnvelope
   | { type: 'ping'; nonce: number }
-  | { type: 'hello'; credential: Credential; protocol: number; rulesVersion: string; snapshotAcks?: boolean }
+  | { type: 'hello'; credential: Credential; protocol: number; rulesVersion: string; snapshotAcks?: boolean; snapshotDeltas?: boolean }
   | { type: 'snapshot-ack'; snapshotId: string }
   | { type: 'ack'; revision: number; visible: boolean }
   | { type: 'heartbeat'; visible: boolean }

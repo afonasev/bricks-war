@@ -1,6 +1,7 @@
 import type { GameAction, MatchState, PauseReason } from '../domain/types';
 import type { MatchSession } from '../sessions/matchSession';
 import { decodeMatchState, FIXED_STEP_MS } from '../simulation/match';
+import {InputTiming} from './inputTiming';
 import {OwnPrediction} from './ownPrediction';
 import { HeldInput } from './heldInput';
 import { EMPTY_HELD, HEARTBEAT_MS, HEALTH_TIMEOUT_MS, MAX_PENDING_INPUTS, MAX_INPUT_LEAD_TICKS, PREDICTION_TIMEOUT_MS, PROTOCOL_VERSION, RULES_VERSION,
@@ -47,7 +48,9 @@ export class NetworkMatchSession implements MatchSession {
   private repeat = new HeldInput();
   private prediction = new OwnPrediction();
   private snapshotAt = performance.now();
-  private leadTicks = 12;
+  private timing = new InputTiming();
+  private get leadTicks():number {return this.timing.lead;}
+  private projection?: {tick:number;state:MatchState};
   private pingAt: number | null = null;
   private held = {...EMPTY_HELD};
   private assembly = new SnapshotAssembly();
@@ -57,10 +60,12 @@ export class NetworkMatchSession implements MatchSession {
   constructor(readonly credential: Credential) {}
   connect(): void {
     if (this.closed || this.socket?.readyState === WebSocket.OPEN || this.socket?.readyState === WebSocket.CONNECTING) return;
+    this.timing = new InputTiming();
+    this.pingAt = null;
     const url = new URL('/network/socket',location.href); url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const socket = new WebSocket(url); this.socket = socket; this.status = 'Подключение…'; this.onChange();
     let publication: {id:string;ackRequired:boolean}|null=null;
-    socket.onopen = () => {if(this.socket===socket){this.armSnapshotWatchdog();this.send({type:'hello', credential:this.credential, protocol:PROTOCOL_VERSION,rulesVersion:RULES_VERSION,snapshotAcks:true});}};
+    socket.onopen = () => {if(this.socket===socket){this.armSnapshotWatchdog();this.send({type:'hello', credential:this.credential, protocol:PROTOCOL_VERSION,rulesVersion:RULES_VERSION,snapshotAcks:true,snapshotDeltas:true});}};
     socket.onmessage = event => {
       if(this.socket!==socket)return;
       try {
@@ -72,7 +77,7 @@ export class NetworkMatchSession implements MatchSession {
           return;
         }
         if (data.type === 'pong' && data.nonce === this.pingAt) {
-          this.leadTicks = Math.min(MAX_INPUT_LEAD_TICKS - 4, Math.max(12, Math.ceil((performance.now() - data.nonce + 50) / FIXED_STEP_MS)));
+          this.timing.observe(performance.now()-data.nonce);
           this.pingAt = null; return;
         }
         if (data.type === 'ended' || data.type === 'replaced') {
@@ -123,6 +128,10 @@ export class NetworkMatchSession implements MatchSession {
       const epochChanged=!old || old.inputEpoch!==snapshot.inputEpoch || old.connectionEpoch!==snapshot.connectionEpoch || old.matchId!==snapshot.matchId;
       const sequence=this.sequence;this.reset();if(!epochChanged)this.sequence=sequence;
     }
+    if(!reset && old && snapshot.inputResult) {
+      const late=snapshot.inputResult.lateCount>(old.inputResult?.lateCount??0);
+      this.timing.acknowledge(snapshot.inputAck-old.inputAck,late);
+    }
     this.sequence = Math.max(this.sequence,snapshot.inputAck);
     this.pending=this.pending.filter(p=>p.input.sequence>snapshot.inputAck);
     if(this.recoverySequence!==null&&snapshot.inputAck>=this.recoverySequence)this.recoverySequence=null;
@@ -131,6 +140,8 @@ export class NetworkMatchSession implements MatchSession {
     if (frozen) {this.repeat.reset();this.held={...EMPTY_HELD};this.onResetInput();}
     const target = frozen ? snapshot.tick : reset ? snapshot.tick + this.leadTicks : Math.max(this.prediction.tick, snapshot.tick);
     this.snapshotAt = performance.now();
+    this.timing.synchronize(snapshot.tick,this.snapshotAt,reset||frozen||old?.state?.phase!=='playing');
+    this.projection=undefined;
     this.prediction.confirm(snapshot, frozen ? [] : this.pending.map(p => p.input), target);
     for (const event of snapshot.events) this.seenEvents.add(event.id);
     if (this.seenEvents.size>128) this.seenEvents=new Set(snapshot.events.map(e=>e.id));
@@ -145,7 +156,10 @@ export class NetworkMatchSession implements MatchSession {
   }
   get state(): MatchState {
     if (!this.predicted) throw new Error('No network match');
-    return projectedState(this.prediction.present(this.predicted),this.credential.participantId);
+    if(this.projection?.tick!==this.prediction.tick) {
+      this.projection={tick:this.prediction.tick,state:projectedState(this.prediction.present(this.predicted),this.credential.participantId)};
+    }
+    return this.projection.state;
   }
   get active(): boolean {return !this.closed;}
   acceptsGameplayInput(): boolean {
@@ -186,7 +200,7 @@ export class NetworkMatchSession implements MatchSession {
     const now=performance.now();
     if (!this.acceptsGameplayInput() || !this.snapshot) return;
     if (this.exhausted()) {this.recoverPrediction();return;}
-    const target = this.snapshot.tick + this.leadTicks + Math.floor((now-this.snapshotAt)/FIXED_STEP_MS);
+    const target = this.timing.target(now,this.leadTicks);
     const end = Math.min(target,this.prediction.tick+2,this.snapshot.tick+MAX_INPUT_LEAD_TICKS-1);
     while(this.prediction.tick < end) {
       const actions=this.repeat.step(FIXED_STEP_MS);
@@ -207,7 +221,7 @@ export class NetworkMatchSession implements MatchSession {
     this.held={...EMPTY_HELD};this.repeat.reset();
     this.pending.push({input,at:performance.now()});this.send(input);this.onResetInput();this.onChange();
   }
-  private reset(): void {this.pending=[];this.sequence=0;this.recoverySequence=null;this.repeat.reset();this.prediction.reset();this.held={...EMPTY_HELD};this.onResetInput();}
+  private reset(): void {this.pending=[];this.sequence=0;this.recoverySequence=null;this.repeat.reset();this.prediction.reset();this.projection=undefined;this.held={...EMPTY_HELD};this.onResetInput();}
   arenaPrepared(matchId: string): void {
     if (this.snapshot?.matchId !== matchId) return;
     this.preparedMatchId = matchId;

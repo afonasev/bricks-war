@@ -34,17 +34,19 @@ import type { GameAudio } from '../audio/GameAudio';
 import { html as tr, text as localeText, getLocale } from '../i18n/locale';
 import { localizedNetworkMessage, networkText, networkUiText, networkAiName, networkAiDifficulty } from './presentationCopy';
 import type { NetworkUiKey } from '../i18n/networkUiCatalogs';
-import './lobbyRoster.css';
 import './workshopMenus.css';
+import './lobbyRoster.css';
 import logo from '../assets/brand/concept-logo.webp';
 import { MAIN_MENU_PREVIEWS } from '../ui/mainMenuPreview';
 const escape=(v:string)=>v.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const u=(key:NetworkUiKey,values?:Record<string,string|number>)=>networkUiText(key,getLocale(),values);
 const h=(key:NetworkUiKey,values?:Record<string,string|number>)=>escape(u(key,values));
+const battleTempoKeys={family:'family',normal:'normal',sport:'sport'} as const;
 const aiLabels=()=>({easy:networkAiDifficulty('easy'),medium:networkAiDifficulty('medium'),hard:networkAiDifficulty('hard'),expert:networkAiDifficulty('expert')});
 const seatName=(s:PublicSeat)=>networkAiName(s.kind,s.name,s.difficulty??undefined);
 const tileStyleKeys={random:'tileRandom',classic:'tileClassic','sea-crystals':'tileClassic','construction-bricks':'tileBricks','pixel-adventure':'tilePixel','stone-fortress':'tileStone',marmalade:'tileMarmalade','forest-mosaic':'tileForest'} as const;
-const modeLabels={survival:'survival',battle:'battle','team-battle':'team'} as const;
+const modeLabels={survival:'networkSurvival',battle:'networkBattle','team-battle':'teamBattle'} as const;
+const modeText=(mode:NetworkMode)=>networkText(modeLabels[mode]);
 const styleOptions=(selected:TileStyleSelection)=>[...TILE_STYLES.map(t=>({id:t.id as string,label:localeText(tileStyleKeys[t.id])})),{id:'random',label:localeText('tileRandom')}].map(t=>`<option value="${t.id}" ${t.id===selected?'selected':''}>${escape(t.label)}</option>`).join('');
 const phaseLabels={waiting:'waiting',countdown:'countdown',playing:'playing',paused:'networkPaused',results:'networkResults'} as const;
 type Controls = NetworkControls;
@@ -61,6 +63,7 @@ export class NetworkApp {
   private arenaIdentity:string|null=null;
   private view='list';
   private renderKey='';
+  private readonly submittedEditorValues=new WeakMap<HTMLFormElement,FormData>();
   private timer:ReturnType<typeof setInterval>;
   private destroyed=false;
   private controls:Controls=loadPersonal(isMobilePlayViewport()||matchMedia('(pointer:coarse)').matches?'touch':'keyboard').controls;
@@ -78,19 +81,47 @@ export class NetworkApp {
   private arenaLanguage=getLocale();
   constructor(private root:HTMLElement,private onMenu:()=>void,private audio?:Pick<GameAudio,'syncNetworkAnomalies'|'syncMusic'|'enterMenu'>,private preferences?:(onClose:()=>void)=>void) {
     this.root.classList.add('network-root');
-    this.menuFocus=new MenuFocusController(root,{onBack:()=>{const displayCancel=this.root.querySelector<HTMLButtonElement>('[data-display-no]');if(displayCancel){displayCancel.click();return;}const close=this.root.querySelector<HTMLButtonElement>('[data-network-prefs-back]');if(close)close.click();else void this.action(this.view==='list'?'menu':'list');},onInputMode:mode=>{this.root.dataset.inputMode=mode;}});
+    this.menuFocus=new MenuFocusController(root,{onBack:()=>this.back(),onInputMode:mode=>{this.root.dataset.inputMode=mode;}});
     window.addEventListener('keydown',this.keyDown);window.addEventListener('keyup',this.keyUp);
     window.addEventListener('deviceorientation',this.sensor);
     this.timer=setInterval(()=>{if(this.view==='list')void this.refreshList();},2000);
     void this.showList();this.frame=requestAnimationFrame(this.poll);
   }
+  private back():void {
+    const cancel=this.root.querySelector<HTMLButtonElement>('[data-display-no],[data-network-prefs-back]');
+    if(cancel){
+      const displayCancel=this.root.querySelector<HTMLButtonElement>('[data-display-no]');
+      (displayCancel??cancel).click();return;
+    }
+    const editor=document.activeElement?.closest<HTMLDetailsElement>('.network-lobby-scroll details[open]')
+      ??this.root.querySelector<HTMLDetailsElement>('.network-lobby-scroll details[open]');
+    if(editor){
+      editor.open=false;
+      const opener=editor.querySelector('summary');
+      opener?.focus({preventScroll:true});
+      opener?.scrollIntoView({block:'nearest'});
+      return;
+    }
+    void this.action(this.view==='list'?'menu':'list');
+  }
+  private backButton(action:'menu'|'list'):string {
+    const label=action==='menu'?tr('menu'):escape(networkText('backToRooms'));
+    return `<button type="button" class="screen-back" data-net-action="${action}" aria-label="${label}">← ${label}</button>`;
+  }
   private button(label:string,action:string,disabled=false):string {return `<button type="button" data-net-action="${action}" ${disabled?'disabled':''}>${escape(label)}</button>`;}
-  private shell(title:string,body:string):void {
-    this.root.innerHTML=`<main class="network-screen network-workshop release-screen premium-surface mode-setup-screen" data-network-view="${this.view}"><header class="network-heading release-heading"><button type="button" class="screen-back" data-net-action="${this.view==='list'?'menu':'list'}" aria-label="${this.view==='list'?tr('menu'):escape(networkText('backToRooms'))}">← ${this.view==='list'?tr('menu'):escape(networkText('backToRooms'))}</button><img class="network-brand" src="${logo}" alt="Bricks War"><div><p class="eyebrow">${h('networkMark')}</p><h1>${title}</h1></div></header><output class="network-status" role="status" id="network-status"></output><div class="network-content">${body}</div><footer class="menu-metadata-footer">${gamepadFooterHintsMarkup()}</footer></main>`;
+  private shell(title:string,body:string,subtitle='',actions=''):void {
+    const contents=`<header class="network-heading release-heading">${this.view==='list'||this.view==='create'?'':this.backButton('list')}<img class="network-brand" src="${logo}" alt="Bricks War"><div><h1>${title}</h1>${subtitle?`<p class="network-subtitle">${subtitle}</p>`:''}</div></header><output class="network-status" role="status" id="network-status"></output><div class="network-content">${body}</div>`;
+    this.root.innerHTML=`<main class="network-screen network-workshop release-screen premium-surface mode-setup-screen" data-network-view="${this.view}">${this.view==='lobby'?`<div class="network-lobby-scroll">${contents}</div>`:contents}${actions}<footer class="menu-metadata-footer">${gamepadFooterHintsMarkup()}</footer></main>`;
     this.bind();
   }
+  private bindActions(container:HTMLElement):void {
+    container.querySelectorAll<HTMLButtonElement>('[data-net-action]').forEach(button=>{
+      button.dataset.uiFocus='';
+      button.onclick=()=>void this.action(button.dataset.netAction!);
+    });
+  }
   private bind():void {
-    this.root.querySelectorAll<HTMLButtonElement>('[data-net-action]').forEach(button=>button.onclick=()=>void this.action(button.dataset.netAction!));
+    this.bindActions(this.root);
     this.activateNavigation();
   }
   activateNavigation():void {
@@ -99,11 +130,21 @@ export class NetworkApp {
   }
   private status(message:string):void {
     const text=localizedNetworkMessage(message)+(this.storageAvailable?'':` · ${networkText('browserStorageWarning')}`);
-    for(const element of this.root.querySelectorAll<HTMLElement>('#network-status,#network-mobile-status')){element.textContent=text;if(element.id==='network-mobile-status')element.hidden=message==='Подключено'&&this.storageAvailable;}
+    for(const element of this.root.querySelectorAll<HTMLElement>('#network-status,#network-mobile-status')){element.textContent=text;element.classList.toggle('is-connected',this.storageAvailable&&text===networkText('connected'));if(element.id==='network-mobile-status')element.hidden=message==='Подключено'&&this.storageAvailable;}
   }
   private async action(action:string):Promise<void> {
     try {
-      if(action==='preferences'){const language=getLocale();this.sources.clear();this.sendControls();this.preferences?.(()=>{if(this.view==='list'&&language!==getLocale())void this.showList();else this.activateNavigation();});this.activateNavigation();return;}
+      if(action==='preferences'){
+        const language=getLocale();
+        this.sources.clear();this.sendControls();
+        this.preferences?.(()=>{
+          if(this.view==='list'&&language!==getLocale()) {void this.showList();return;}
+          this.activateNavigation();
+          this.root.querySelector<HTMLButtonElement>('#network-pause:not([hidden]) [data-net-action="preferences"]')
+            ?.focus({preventScroll:true});
+        });
+        this.activateNavigation();return;
+      }
       if(action==='menu') {this.destroy();this.onMenu();return;}
       if(action==='list'){await this.showList();return;}
       if(action.startsWith('page:')){this.listOffset=Number(action.slice(5));await this.refreshList();return;}
@@ -138,7 +179,11 @@ export class NetworkApp {
       for(const source of this.sources.keys())this.blocked.add(source);this.sources.clear();
     }
     this.session?.dispose();this.session=null;this.view='list';this.renderKey='';
-    this.shell(networkText('online'),`<section id="network-current"></section><section class="network-list-toolbar release-panel"><div><h2>${h('roomsHeading')}</h2><p>${h('modeList')} · ${networkText('upToEight')}</p></div><div class="network-actions">${this.button(networkText('createRoom'),'create')}${this.button(networkText('refresh'),'retry')}</div></section><section id="network-lobbies" aria-label="${escape(networkText('lobbyList'))}"></section>`);
+    this.shell(networkText('online'),`<section id="network-current"></section>
+      <section class="network-list-toolbar"><div><h2>${h('roomsHeading')}</h2><p>${h('modeList')} · ${networkText('upToEight')}</p></div>
+        ${this.button(networkText('refresh'),'retry')}</section>
+      <section id="network-lobbies" aria-label="${escape(networkText('lobbyList'))}"></section>`, '',
+      `<div class="network-bottom-actions">${this.backButton('menu')}${this.button(networkText('createRoom'),'create')}</div>`);
     await this.refreshList();
   }
   private async refreshList():Promise<void> {
@@ -149,8 +194,19 @@ export class NetworkApp {
       const container=this.root.querySelector<HTMLElement>('#network-lobbies')!;
       const roomsMarkup=(list.rooms.length?list.rooms.map(room=>this.roomRow(room)).join(''):`<p class="network-empty release-panel">${escape(networkText('noRooms'))}</p>`)
         +`<div class="network-actions network-pagination">${this.listOffset?this.button(u('previousPage'),`page:${Math.max(0,this.listOffset-50)}`):''}${list.next!==null?this.button(u('nextPage'),`page:${list.next}`):''}</div>`;
-      // Do not detach the focused room button on an unchanged polling response.
-      if(container.dataset.markup!==roomsMarkup){container.innerHTML=roomsMarkup;container.dataset.markup=roomsMarkup;this.bind();}
+      if(container.dataset.markup!==roomsMarkup){
+        const focused=document.activeElement;
+        const action=focused instanceof HTMLButtonElement&&container.contains(focused)
+          ? focused.dataset.netAction : undefined;
+        container.innerHTML=roomsMarkup;container.dataset.markup=roomsMarkup;
+        this.bindActions(container);
+        if(action){
+          const replacement=container.querySelector<HTMLButtonElement>(`[data-net-action="${CSS.escape(action)}"]:not(:disabled)`)
+            ??this.root.querySelector<HTMLButtonElement>('[data-net-action="retry"]');
+          replacement?.focus({preventScroll:true});
+        }
+        this.menuFocus.reconcileItems();
+      }
       const current=this.root.querySelector<HTMLElement>('#network-current')!;
       if(this.credential) {
         try {
@@ -173,27 +229,28 @@ export class NetworkApp {
     if(element.dataset.markup===markup)return;
     const focused=element.contains(document.activeElement);
     element.innerHTML=markup;element.dataset.markup=markup;
-    element.querySelectorAll<HTMLButtonElement>('[data-net-action]').forEach(button=>{
-      button.dataset.uiFocus='';button.onclick=()=>void this.action(button.dataset.netAction!);
-    });
+    this.bindActions(element);
     if(focused)element.querySelector<HTMLButtonElement>('button')?.focus({preventScroll:true});
+  }
+  private modeArt(mode:NetworkMode):string {
+    return `<div class="network-mode-art" style="--network-mode-art:url('${MAIN_MENU_PREVIEWS[mode].image}')" aria-hidden="true"><span>${modeText(mode)}</span></div>`;
   }
   private roomRow(room:LobbySummary):string {
     const mode=room.mode??'survival';
     const unavailable=room.phase!=='waiting'||room.count>=room.capacity;
     const state=room.phase!=='waiting'?networkText(phaseLabels[room.phase]):room.count>=room.capacity?u('roomFullLabel'):networkText('waiting');
-    return `<article class="network-lobby"><div class="network-mode-art" style="--network-mode-art:url('${MAIN_MENU_PREVIEWS[mode].image}')" aria-hidden="true"><span>${localeText(modeLabels[mode])}</span></div><div class="network-room-copy"><h2>${escape(room.name)}</h2><p>${room.protected?h('roomProtected'):h('roomOpen')}</p></div><div class="network-room-state"><b>${escape(state)}</b><span>${room.count}/${room.capacity}</span></div><button type="button" data-net-action="join:${room.id}" ${unavailable||!!this.credential?'disabled':''}>${escape(unavailable?state:networkText('networkJoin'))}</button></article>`;
+    return `<article class="network-lobby" data-room-id="${room.id}" data-mode="${mode}">${this.modeArt(mode)}<div class="network-room-copy"><h2>${escape(room.name)}</h2><p>${room.protected?h('roomProtected'):h('roomOpen')}</p></div><div class="network-room-state"><b>${escape(state)}</b><span>${room.count}/${room.capacity}</span></div><button type="button" data-net-action="join:${room.id}" ${unavailable||!!this.credential?'disabled':''}>${escape(unavailable?state:networkText('networkJoin'))}</button></article>`;
   }
-  private piecePreview(style:TileStyleSelection):string {
+  private piecePreview(style:TileStyleSelection, showLabel=true):string {
     const texture=WORKSHOP_THEME_TEXTURES[style==='random'?'classic':style];
-    return `<div class="network-piece-well" aria-hidden="true"><span class="network-piece" style="--network-atlas:url('${texture.url}')">${[0,1,2,4].map((i,n)=>`<i style="left:${i%3*33.333}%;top:${Math.floor(i/3)*50}%;background-position:${[0,100,0,50][n]}% ${[0,0,50,50][n]}%"></i>`).join('')}${style==='random'?'<b>?</b>':''}</span></div><p class="network-piece-label">${localeText(tileStyleKeys[style])}</p>`;
+    return `<div class="network-piece-well" aria-hidden="true"><span class="network-piece" style="--network-atlas:url('${texture.url}')">${[0,1,2,4].map((i,n)=>`<i style="left:${i%3*33.333}%;top:${Math.floor(i/3)*50}%;background-position:${[0,100,0,50][n]}% ${[0,0,50,50][n]}%"></i>`).join('')}${style==='random'?'<b>?</b>':''}</span></div>${showLabel?`<p class="network-piece-label">${localeText(tileStyleKeys[style])}</p>`:''}`;
   }
   private personalFields(own:PublicSeat,rules:ResolvedRoomRules):string {
-    return `<details class="network-personal-panel"><summary>${h('configurePlayer')}</summary><form id="network-profile"><label>${escape(networkText('yourName'))}<textarea aria-label="${escape(networkText('yourName'))}" name="name" maxlength="32" rows="2" required>${escape(own.name)}</textarea></label><label>${h('pieceStyle')}<select data-menu-select-layout="style-list" aria-label="${h('pieceStyle')}" name="tileStyle">${styleOptions(own.tileStyle)}</select></label><label>${h('deviceControls')}<select aria-label="${h('deviceControls')}" id="network-controls"><option value="keyboard">WASD</option><option value="arrows">${h('arrows')}</option><option value="touch">${h('touch')}</option><option value="gamepad">${h('gamepad',{number:1})}</option><option value="gamepad-2">${h('gamepad',{number:2})}</option><option value="gamepad-3">${h('gamepad',{number:3})}</option><option value="tilt">${h('tiltTouch')}</option></select></label>${rules.mode==='team-battle'?`<div id="network-team">${this.teamSelect(own.teamId??'team-1','ownTeam')}</div>`:''}<button type="submit">${h('saveProfile')}</button></form></details>`;
+    return `<details class="network-personal-panel" data-lobby-editor="profile"><summary aria-label="${h('configurePlayer')}">${h('editSeat')}</summary><form id="network-profile"><label>${escape(networkText('yourName'))}<textarea aria-label="${escape(networkText('yourName'))}" name="name" maxlength="32" rows="2" required>${escape(own.name)}</textarea></label><label>${h('pieceStyle')}<select data-menu-select-layout="style-list" aria-label="${h('pieceStyle')}" name="tileStyle">${styleOptions(own.tileStyle)}</select></label><label>${h('deviceControls')}<select aria-label="${h('deviceControls')}" id="network-controls"><option value="keyboard">WASD</option><option value="arrows">${h('arrows')}</option><option value="touch">${h('touch')}</option><option value="gamepad">${h('gamepad',{number:1})}</option><option value="gamepad-2">${h('gamepad',{number:2})}</option><option value="gamepad-3">${h('gamepad',{number:3})}</option><option value="tilt">${h('tiltTouch')}</option></select></label>${rules.mode==='team-battle'?`<div id="network-team">${this.teamSelect(own.teamId??'team-1','ownTeam')}</div>`:''}<button type="submit">${h('saveProfile')}</button></form></details>`;
   }
   private rulesFields(rules:ResolvedRoomRules, disabled=false):string {
     const select=(name:string,label:string,choices:readonly (readonly [string,string])[],value:string)=>`<label>${escape(label)}<select aria-label="${escape(label)}" name="${name}" ${disabled?'disabled':''}>${choices.map(([v,l])=>`<option value="${v}" ${v===value?'selected':''}>${escape(l)}</option>`).join('')}</select></label>`;
-    return select('mode',u('mode'),NETWORK_MODES.map(v=>[v,localeText(modeLabels[v])]),rules.mode)
+    return select('mode',u('mode'),NETWORK_MODES.map(v=>[v,modeText(v)]),rules.mode)
       +select('battleDifficulty',u('battleTempo'),[['family',u('family')],['normal',u('normal')],['sport',u('sport')]],rules.battleDifficulty)
       +(rules.mode==='survival'?'':select('softDrop',u('softDrop'),[['slow',u('slow')],['fast',u('fast')],['very-fast',u('veryFast')]],rules.softDrop))
       +(rules.mode==='survival'?'':select('battleTimeMode',u('duration'),[['until-victory',u('untilVictory')],['timed',u('timed')]],rules.battleTimeMode)
@@ -208,20 +265,37 @@ export class NetworkApp {
   }
   private createForm():void {
     this.view='create';const creator=loadCreator();const personal=loadPersonal(this.controls);let rules=loadCreatorRules(creator.mode);
-    this.shell(networkText('createRoom'),`<form id="network-form"><label>${escape(networkText('roomName'))}<textarea aria-label="${escape(networkText('roomName'))}" name="roomName" required maxlength="32" rows="2">${escape(creator.roomName)}</textarea></label><label>${escape(networkText('yourName'))}<textarea aria-label="${escape(networkText('yourName'))}" name="name" required maxlength="32" rows="2">${escape(personal.name)}</textarea></label><label>${escape(networkText('passwordOptional'))}<input name="password" type="password" maxlength="64" autocomplete="new-password"></label><section id="network-create-rules">${this.rulesFields(rules)}</section><div class="network-actions"><button type="submit" ${this.credential?'disabled':''}>${h('createSubmit')}</button>${this.button(networkText('backToRooms'),'list')}</div></form>`);
+    this.shell(networkText('createRoom'),`<form id="network-form">
+      <div class="network-create-fields">
+        <section class="network-create-room release-panel"><h2>${h('roomHeading')}</h2>
+          <label>${escape(networkText('roomName'))}<textarea aria-label="${escape(networkText('roomName'))}" name="roomName" required maxlength="32" rows="2">${escape(creator.roomName)}</textarea></label>
+          <label>${escape(networkText('yourName'))}<textarea aria-label="${escape(networkText('yourName'))}" name="name" required maxlength="32" rows="2">${escape(personal.name)}</textarea></label>
+          <label>${escape(networkText('passwordOptional'))}<input name="password" type="password" maxlength="64" autocomplete="new-password"></label>
+        </section>
+        <section class="network-create-settings release-panel">${this.modeArt(rules.mode)}
+          <div id="network-create-rules">${this.rulesFields(rules)}</div>
+        </section>
+      </div>
+      <div class="network-bottom-actions">${this.backButton('list')}<button type="submit" ${this.credential?'disabled':''}>${h('createSubmit')}</button></div>
+    </form>`,escape(networkText('upToEight')));
     const form=this.root.querySelector<HTMLFormElement>('form')!;
     const bindRules=()=>{this.root.querySelectorAll<HTMLSelectElement>('#network-create-rules select').forEach(control=>control.onchange=()=>{
       const mode=control.name==='mode'?control.value as NetworkMode:rules.mode;
       const updated=this.formRules(form,rules);saveCreatorRules({...updated,mode:rules.mode});
       rules=mode!==rules.mode?loadCreatorRules(mode):updated;saveCreatorRules(rules);
+      const focused=document.activeElement?.closest('#network-create-rules .menu-select')?.previousElementSibling===control;
+      form.querySelector('.network-mode-art')!.outerHTML=this.modeArt(rules.mode);
       this.root.querySelector('#network-create-rules')!.innerHTML=this.rulesFields(rules);bindRules();enhanceMenuSelects(this.root);
+      if(focused)form.querySelector<HTMLElement>(`select[name="${CSS.escape(control.name)}"] + .menu-select [data-menu-select-trigger]`)
+        ?.focus({preventScroll:true});
     });};bindRules();enhanceMenuSelects(this.root);
     form.onsubmit=event=>{event.preventDefault();void this.submit('create',rules);};
     if(this.credential)this.status(u('leaveFirst'));
   }
   private joinForm(roomId:string):void {
+    const room=Array.from(this.root.querySelectorAll<HTMLElement>('.network-lobby')).find(r=>r.dataset.roomId===roomId);
     this.view='join';
-    this.shell(networkText('networkJoin'),`<form id="network-form"><input type="hidden" name="roomId" value="${escape(roomId)}"><label>${escape(networkText('yourName'))}<input name="name" required maxlength="32" value="${escape(loadPersonal(this.controls).name)}"></label><label>${escape(networkText('passwordClosed'))}<input name="password" type="password" maxlength="64" autocomplete="current-password"></label><div class="network-actions"><button type="submit">${escape(networkText('networkJoin'))}</button>${this.button(networkText('backToRooms'),'list')}</div></form>`);
+    this.shell(networkText('networkJoin'),`<form id="network-form">${room?this.modeArt(room.dataset.mode as NetworkMode):''}<input type="hidden" name="roomId" value="${escape(roomId)}"><label>${escape(networkText('yourName'))}<input name="name" required maxlength="32" value="${escape(loadPersonal(this.controls).name)}"></label><label>${escape(networkText('passwordClosed'))}<input name="password" type="password" maxlength="64" autocomplete="current-password"></label><div class="network-actions"><button type="submit">${escape(networkText('networkJoin'))}</button>${this.button(networkText('backToRooms'),'list')}</div></form>`);
     this.root.querySelector<HTMLFormElement>('form')!.onsubmit=event=>{event.preventDefault();void this.submit('join');};
   }
   private async submit(path:string,rules?:ResolvedRoomRules):Promise<void> {
@@ -264,15 +338,57 @@ export class NetworkApp {
     const ai=s.kind==='ai';
     const roles=ai?`${tr('aiLabel')} · ${escape(aiLabels()[s.difficulty!])}`:[s.id===snapshot.ownId?u('you'):'',s.id===snapshot.creatorId?u('creator'):''].filter(Boolean).join(' · ');
     const state=this.seatState(s);
-    const editor=ai&&creator?`<details class="network-ai-editor"><summary>${h('configureAi')}</summary><form data-network-ai="${s.id}"><label>${h('aiDifficulty')}<select aria-label="${h('aiDifficulty')}" name="difficulty">${Object.entries(aiLabels()).map(([v,l])=>`<option value="${v}" ${v===s.difficulty?'selected':''}>${escape(l)}</option>`).join('')}</select></label><label>${h('aiStyle')}<select data-menu-select-layout="style-list" aria-label="${h('aiStyle')}" name="tileStyle">${styleOptions(s.tileStyle)}</select></label>${roomRules(snapshot.rules).mode==='team-battle'?this.teamSelect(s.teamId??'team-1','teamId'):''}<div class="network-ai-actions"><button type="submit">${h('saveAi')}</button>${this.button(u('removeAi'),`ai-remove:${s.id}`)}</div></form></details>`:'';
+    const editor=ai&&creator?`<details class="network-ai-editor" data-lobby-editor="ai:${s.id}"><summary>${h('configureAi')}</summary><form data-network-ai="${s.id}"><label>${h('aiDifficulty')}<select aria-label="${h('aiDifficulty')}" name="difficulty">${Object.entries(aiLabels()).map(([v,l])=>`<option value="${v}" ${v===s.difficulty?'selected':''}>${escape(l)}</option>`).join('')}</select></label><label>${h('aiStyle')}<select data-menu-select-layout="style-list" aria-label="${h('aiStyle')}" name="tileStyle">${styleOptions(s.tileStyle)}</select></label>${roomRules(snapshot.rules).mode==='team-battle'?this.teamSelect(s.teamId??'team-1','teamId'):''}<div class="network-ai-actions"><button type="submit">${h('saveAi')}</button>${this.button(u('removeAi'),`ai-remove:${s.id}`)}</div></form></details>`:'';
     const own=s.id===snapshot.ownId;
-    return `<li data-seat-id="${s.id}" data-kind="${s.kind}" data-own="${own}" data-team="${s.teamId??''}" data-ready="${ai||s.ready&&s.connected}"><div class="network-seat-heading"><span class="network-seat-number" aria-hidden="true">${index+1}</span><span>${ai?tr('aiLabel'):own?h('you'):''}</span></div><div class="network-seat-copy"><strong>${escape(seatName(s))}</strong><small>${[roles,roomRules(snapshot.rules).mode==='team-battle'?h('teamNumber',{number:s.teamId==='team-2'?2:1}):''].filter(Boolean).join(' · ')}</small><span class="network-seat-state">${state}</span></div>${own?`<button type="button" class="network-card-ready" data-net-action="ready" aria-pressed="${s.ready}" aria-label="${s.ready?h('unready'):h('ready')}" ${!s.connected?'disabled':''}>${s.ready?'✓ '+h('youReady'):h('ready')}${s.ready?`<small>${h('cancelReadyHint')}</small>`:''}</button>`:''}${this.piecePreview(s.tileStyle)}${own?this.personalFields(s,roomRules(snapshot.rules)):''}${editor}</li>`;
+    const ready=own?`<button type="button" class="network-card-ready" data-net-action="ready" aria-pressed="${s.ready}" aria-label="${s.ready?h('unready'):h('ready')}" ${!s.connected?'disabled':''}>${s.ready?'✓ '+h('youReady'):h('ready')}${s.ready?`<small>${h('cancelReadyHint')}</small>`:''}</button>`:'';
+    return `<li data-seat-id="${s.id}" data-slot="${index}" data-kind="${s.kind}" data-own="${own}" data-team="${s.teamId??''}" data-ready="${ai||s.ready&&s.connected}">
+      <div class="network-seat-heading"><span>${h('seatNumber',{number:index+1})}</span><span>${roles}</span></div>
+      <div class="network-seat-copy"><strong>${escape(seatName(s))}</strong></div>
+      ${this.piecePreview(s.tileStyle)}
+      <span class="network-seat-state">${state}</span>
+      ${own?this.personalFields(s,roomRules(snapshot.rules)):''}${ready}${editor}
+    </li>`;
 
   }
   private rosterMarkup(seats:PublicSeat[],snapshot:ClientSnapshot,creator:boolean,rules:ResolvedRoomRules):string {
     const list=(group:PublicSeat[])=>`<ul class="network-roster" data-mode="${rules.mode}">${group.map(s=>this.rosterSeat(s,seats.indexOf(s),snapshot,creator)).join('')}</ul>`;
     const roster=rules.mode==='team-battle'?['team-1','team-2'].map((id,i)=>`<section class="network-team-group" data-team="${id}"><h3>${h('teamNumber',{number:i+1})}</h3>${list(seats.filter(s=>s.teamId===id))}</section>`).join(''):list(seats);
-    return `<div class="network-roster-area" data-teams="${rules.mode==='team-battle'}">${roster}${creator?`<div class="network-empty-seat"><span aria-hidden="true">＋</span>${this.button(u('addAi'),'ai-add',seats.length>=8||seats.filter(s=>s.kind==='ai').length>=6)}<p>${h('freeSeat')}</p></div>`:''}</div>`;
+    return `<div class="network-roster-area" data-full="${seats.length>=8}" data-teams="${rules.mode==='team-battle'}">${roster}${creator?`<div class="network-empty-seat"><span aria-hidden="true">＋</span>${this.button(u('addAi'),'ai-add',seats.length>=8||seats.filter(s=>s.kind==='ai').length>=6)}<p>${h('freeSeat')}</p></div>`:''}</div>`;
+  }
+  private captureLobbyEditors(activeElement:Element|null) {
+    return Array.from(this.root.querySelectorAll<HTMLDetailsElement>('[data-lobby-editor]')).flatMap(editor=>{
+      const focused=editor.contains(activeElement)?activeElement:null;
+      if(!editor.open&&!focused)return [];
+      const form=editor.querySelector('form')!;
+      const submitted=this.submittedEditorValues.get(form);
+      const fields=editor.dataset.lobbyEditor==='profile'
+        ? ['name','tileStyle']
+        : editor.dataset.lobbyEditor==='rules'?[]:['difficulty','tileStyle','teamId'];
+      const draft=fields.flatMap(name=>{
+        const field=form.elements.namedItem(name);
+        if(!(field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement))return [];
+        const baseline=submitted?.get(name)
+          ?? (field instanceof HTMLTextAreaElement?field.defaultValue:Array.from(field.options).find(option=>option.defaultSelected)?.value);
+        return field.value===baseline?[]:[{name,value:field.value}];
+      });
+      const select=focused?.closest('.menu-select')?.previousElementSibling;
+      const field=select instanceof HTMLSelectElement?select:focused;
+      let focusSelector:string|undefined;
+      if(field?.matches('summary, button[type="submit"]'))focusSelector=field.localName==='summary'?'summary':'button[type="submit"]';
+      if(field instanceof HTMLSelectElement||field instanceof HTMLTextAreaElement){
+        const selector=field.id?`#${CSS.escape(field.id)}`:`[name="${CSS.escape(field.name)}"]`;
+        focusSelector=field instanceof HTMLSelectElement?`${selector} + .menu-select [data-menu-select-trigger]`:selector;
+      }
+      const selection=field instanceof HTMLTextAreaElement
+        ? {start:field.selectionStart,end:field.selectionEnd,direction:field.selectionDirection}
+        : null;
+      return [{id:editor.dataset.lobbyEditor!,open:editor.open,draft,focusSelector,selection}];
+    });
+  }
+  private lobbyEditorValues(form:HTMLFormElement):FormData {
+    const values=new FormData(form);
+    this.submittedEditorValues.set(form,values);
+    return values;
   }
   private renderSession():void {
     const session=this.session;const snapshot=session?.snapshot;
@@ -304,10 +420,14 @@ export class NetworkApp {
       this.status(session.status);return;
     }
     this.renderKey=key;
-    const lobbyPresentation=this.view==='lobby'?{profileOpen:this.root.querySelector('.network-personal-panel')?.hasAttribute('open')??false,scrollTop:this.root.querySelector('.network-content')?.scrollTop??0}:null;
+    const lobbyPresentation=this.view==='lobby'?{
+      editors:this.captureLobbyEditors(document.activeElement),
+      scrollTop:this.root.querySelector('.network-lobby-scroll')?.scrollTop??0,
+      readyFocused:this.root.querySelector('.network-card-ready')===document.activeElement,
+    }:null;
     if(snapshot.state?.phase==='results') {
       this.view='results';
-      this.shell(networkText('networkResults'),`${snapshot.state.options.matchVariant==='teams'?`<p>${teamScores(snapshot.state.participants.map(p=>({id:p.config.id,score:p.score,alive:p.board.alive,teamId:p.config.teamId}))).map(t=>`${h('teamNumber',{number:t.teamId==='team-2'?2:1})}: ${h('points',{count:t.score})}`).join(' · ')}</p>`:''}<ol class="network-roster">${[...snapshot.state.participants].sort((a,b)=>a.placement!-b.placement!||b.score-a.score).map(p=>`<li><strong>${p.placement}. ${escape(networkAiName(p.config.controller==='ai'?'ai':'human',p.config.label,p.config.difficulty))}${p.config.controller==='ai'?` · ${tr('aiLabel')}`:''}${p.config.teamId?` · ${h('teamNumber',{number:p.config.teamId==='team-2'?2:1})}`:''}${snapshot.state!.winnerIds.includes(p.config.id)?` · ${h('victory')}`:''}</strong><span>${h('points',{count:p.score})} · ${formatClock(p.survivalMs)}</span></li>`).join('')}</ol><div class="network-actions">${this.button(u('toLobby'),'lobby')}${this.button(networkText('leave'),'leave')}</div>`);
+      this.renderResults(snapshot,snapshot.state);
     } else {
       this.view='lobby';
       const creator=snapshot.creatorId===snapshot.ownId;
@@ -316,9 +436,16 @@ export class NetworkApp {
       const canStart=(rules.mode!=='team-battle'||balancedNetworkTeams(seats))&&humans.length>=2&&seats.length<=8&&humans.every(s=>s.ready&&s.connected&&!s.absence);
       const pending=humans.filter(s=>!s.ready||!s.connected||s.absence);
       const startReason=humans.length<2?networkText('minTwo'):rules.mode==='team-battle'&&!balancedNetworkTeams(seats)?u('equalTeams'):pending.length?u('waitReady',{names:pending.map(s=>s.name).join(', ')}):u('startReady');
-      this.shell(escape(snapshot.room.name),`<section class="network-rules-panel release-panel"><div class="network-mode-art" style="--network-mode-art:url('${MAIN_MENU_PREVIEWS[rules.mode].image}')" aria-hidden="true"><span>${localeText(modeLabels[rules.mode])}</span></div><div class="network-shared-rules"><p class="eyebrow">${h('allParticipants')}</p><form id="network-rules">${this.rulesFields(rules,!creator)}${creator?`<button type="submit">${h('applyRules')}</button>`:''}</form><p class="network-rules-owner">${h('rulesOwner')}</p></div></section><div class="network-roster-heading"><h2>${h('participants',{count:seats.length})}</h2><p>${h('rosterHint',{humans:humans.length,bots:bots.length})}</p></div>${this.rosterMarkup(seats,snapshot,creator,rules)}<footer class="network-lobby-footer"><p class="network-start-reason" role="status">${escape(startReason)}</p><div class="network-actions">${this.button(networkText('leave'),'leave')}${creator?this.button(u('start'),'start',!canStart):''}</div></footer>`);
-      this.root.querySelector<HTMLFormElement>('#network-profile')!.onsubmit=e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.currentTarget as HTMLFormElement));savePersonal({name:String(v.name),tileStyle:v.tileStyle as TileStyleSelection});session.send({type:'profile',name:String(v.name),tileStyle:v.tileStyle as TileStyleSelection});};
-      this.root.querySelectorAll<HTMLFormElement>('[data-network-ai]').forEach(form=>form.onsubmit=e=>{e.preventDefault();const values=Object.fromEntries(new FormData(form));session.send({type:'ai-update',participantId:form.dataset.networkAi!,...values} as ClientCommand);});
+      this.shell(escape(snapshot.room.name),`<section class="network-rules-panel release-panel">${this.modeArt(rules.mode)}<details class="network-shared-rules" data-lobby-editor="rules"><summary class="network-rules-summary"><span class="network-rules-tempo"><small>${h('battleTempo')}</small><strong>${h(battleTempoKeys[rules.battleDifficulty])}</strong></span><span class="network-rules-action">${h(creator?'editRules':'matchRules')}</span></summary><form id="network-rules" aria-label="${h('allParticipants')}" title="${h('rulesOwner')}">${this.rulesFields(rules,!creator)}${creator?`<button type="submit">${h('applyRules')}</button>`:''}</form></details></section>${this.rosterMarkup(seats,snapshot,creator,rules)}`,`<span title="${h('rosterHint',{humans:humans.length,bots:bots.length})}">${h('participants',{count:seats.length})}</span> · ${h('readyCount',{count:seats.length-pending.length,total:seats.length})}`,`<footer class="network-lobby-footer"><p class="network-start-reason" role="status">${escape(startReason)}</p><div class="network-actions">${this.button(networkText('leave'),'leave')}${creator?this.button(u('start'),'start',!canStart):''}</div></footer>`);
+      this.root.querySelector<HTMLFormElement>('#network-profile')!.onsubmit=e=>{e.preventDefault();const v=Object.fromEntries(this.lobbyEditorValues(e.currentTarget as HTMLFormElement));savePersonal({name:String(v.name),tileStyle:v.tileStyle as TileStyleSelection});session.send({type:'profile',name:String(v.name),tileStyle:v.tileStyle as TileStyleSelection});};
+      this.root.querySelectorAll<HTMLFormElement>('[data-network-ai]').forEach(form=>form.onsubmit=e=>{
+        e.preventDefault();
+        const values=Object.fromEntries(this.lobbyEditorValues(form));
+        session.send({type:'ai-update',participantId:form.dataset.networkAi!,...values} as ClientCommand);
+        const editor=form.closest('details')!;
+        editor.open=false;
+        editor.querySelector('summary')?.focus({preventScroll:true});
+      });
       const style=this.root.querySelector<HTMLSelectElement>('#network-profile select[name="tileStyle"]')!;
       style.onchange=()=>savePersonal({tileStyle:style.value as TileStyleSelection});
       const team=this.root.querySelector<HTMLSelectElement>('#network-team select');if(team)team.onchange=()=>{savePersonal({teamId:team.value as 'team-1'|'team-2'});session.send({type:'team',teamId:team.value as 'team-1'|'team-2'});};
@@ -334,13 +461,68 @@ export class NetworkApp {
       control.onchange=()=>{this.controls=control.value as Controls;savePersonal({controls:this.controls});if(this.controls==='tilt')void this.enableTilt();};
     }
     if(this.view==='lobby'){
-      const profile=this.root.querySelector<HTMLDetailsElement>('.network-personal-panel');
-      if(profile&&lobbyPresentation?.profileOpen)profile.open=true;
+      const editors=(lobbyPresentation?.editors??[]).flatMap(saved=>{
+        const editor=this.root.querySelector<HTMLDetailsElement>(`[data-lobby-editor="${CSS.escape(saved.id)}"]`);
+        if(!editor)return [];
+        editor.open=saved.open;
+        const form=editor.querySelector('form')!;
+        for(const {name,value} of saved.draft) {
+          const field=form.elements.namedItem(name);
+          if(field instanceof HTMLTextAreaElement
+            || field instanceof HTMLSelectElement&&Array.from(field.options).some(option=>option.value===value))field.value=value;
+        }
+        return [{editor,saved}];
+      });
       enhanceMenuSelects(this.root.querySelector<HTMLElement>('.network-screen')!);
-      const content=this.root.querySelector('.network-content');
+      const content=this.root.querySelector('.network-lobby-scroll');
       if(content&&lobbyPresentation)content.scrollTop=lobbyPresentation.scrollTop;
+      const focusedEditor=editors.find(({saved})=>saved.focusSelector);
+      if(focusedEditor){
+        const {editor,saved}=focusedEditor;
+        const target=editor.querySelector<HTMLElement>(`${saved.focusSelector}:not(:disabled)`)??editor.querySelector('summary');
+        target?.focus({preventScroll:true});
+        if(target instanceof HTMLTextAreaElement&&saved.selection){
+          target.setSelectionRange(saved.selection.start,saved.selection.end,saved.selection.direction);
+        }
+      }
+      if(lobbyPresentation?.readyFocused) {
+        const ready=this.root.querySelector<HTMLButtonElement>('.network-card-ready');
+        ready?.focus({preventScroll:true});
+        if(this.root.dataset.inputMode==='gamepad')ready?.scrollIntoView({block:'nearest'});
+      }
     }
     this.status(session.status);
+  }
+  private renderResults(snapshot:ClientSnapshot,state:NonNullable<ClientSnapshot['state']>):void {
+    const teams=state.options.matchVariant==='teams'
+      ? teamScores(state.participants.map(p=>({id:p.config.id,score:p.score,alive:p.board.alive,teamId:p.config.teamId})))
+      : [];
+    const teamTotals=teams.length
+      ? `<p class="network-result-team-totals">${teams.map(team=>
+        `${h('teamNumber',{number:team.teamId==='team-2'?2:1})} · ${h('points',{count:team.score})}`).join(' / ')}</p>`
+      : '';
+    const standings=[...state.participants].sort((a,b)=>a.placement!-b.placement!);
+    const rows=standings.map(p=>{
+      const slot=snapshot.seats.findIndex(seat=>seat.id===p.config.id);
+      const own=p.config.id===snapshot.ownId;
+      const isAi=p.config.controller==='ai';
+      const name=escape(networkAiName(isAi?'ai':'human',p.config.label,p.config.difficulty));
+      const labels=[
+        own?h('you'):'',
+        isAi?tr('aiLabel'):'',
+        p.config.teamId?h('teamNumber',{number:p.config.teamId==='team-2'?2:1}):'',
+        state.winnerIds.includes(p.config.id)?h('victory'):'',
+      ].filter(Boolean);
+      return `<li data-slot="${slot}" data-own="${own}"><span class="network-result-rank">${p.placement}</span>
+        ${this.piecePreview(p.resolvedTileStyle,false)}
+        <div class="network-result-identity"><strong>${name}</strong>${labels.length?`<span>${labels.join(' · ')}</span>`:''}
+        <span class="network-result-time">${formatClock(p.survivalMs)}</span></div>
+        <b class="network-result-score">${p.score.toLocaleString(getLocale())}</b></li>`;
+    }).join('');
+    this.shell(networkText('networkResults'),`<header class="network-result-columns">
+      <h2>${escape(modeText(roomRules(snapshot.rules).mode))}</h2><b>${h('scoreHeading')}</b></header>
+      ${teamTotals}<ol class="network-roster network-results-roster">${rows}</ol>`, '',
+      `<div class="network-results-actions">${this.button(networkText('leave'),'leave')}${this.button(u('toLobby'),'lobby')}</div>`);
   }
   private arena():void {
     const session=this.session;if(!session?.snapshot)return;
@@ -371,7 +553,7 @@ export class NetworkApp {
     this.root.innerHTML=`<main class="network-arena arena-screen premium-surface">
       <header class="network-arena-heading arena-topline">
         <div class="arena-brand"><strong>BRICKS WAR</strong><output id="network-status" class="match-status network-status"></output></div>
-        <div class="round-timer"><output id="network-clock" class="round-timer-value" aria-label="${h('matchTime')}"></output><small>${localeText(modeLabels[roomRules(this.session.snapshot.rules).mode]).toLocaleUpperCase(getLocale())}</small></div>
+        <div class="round-timer"><output id="network-clock" class="round-timer-value" aria-label="${h('matchTime')}"></output><small>${modeText(roomRules(this.session.snapshot.rules).mode).toLocaleUpperCase(getLocale())}</small></div>
         <div class="arena-utilities"><button type="button" data-net-action="pause" class="pause-control" aria-label="${h('pause')}"><span aria-hidden="true">Ⅱ</span><b>${h('pauseCaps')}</b></button></div>
       </header>
       <div class="network-stage game-stage" id="network-stage"><div id="network-canvas" class="game-canvas"></div>
@@ -417,7 +599,7 @@ export class NetworkApp {
     if(this.arenaLanguage!==getLocale()) {
       this.arenaLanguage=getLocale();
       this.root.querySelectorAll('#network-clock,#network-mobile-clock').forEach(e=>e.setAttribute('aria-label',u('matchTime')));
-      const mode=this.root.querySelector('.round-timer small');if(mode)mode.textContent=localeText(modeLabels[roomRules(snapshot.rules).mode]).toLocaleUpperCase(getLocale());
+      const mode=this.root.querySelector('.round-timer small');if(mode)mode.textContent=modeText(roomRules(snapshot.rules).mode).toLocaleUpperCase(getLocale());
       this.root.querySelectorAll('[data-net-action="pause"]').forEach(e=>e.setAttribute('aria-label',u('pause')));
       const caption=this.root.querySelector('.pause-control b');if(caption)caption.textContent=u('pauseCaps');
       this.root.querySelector('[data-network-mobile-zones]')?.setAttribute('aria-label',localeText('mobileTouchAria'));
@@ -467,8 +649,31 @@ export class NetworkApp {
       const eligible=!!snapshot.manualPausedBy&&(snapshot.manualPausedBy===snapshot.ownId||snapshot.creatorId===snapshot.ownId);
       const renderKey=JSON.stringify([snapshot.manualPausedBy,snapshot.creatorId,snapshot.ownId,
         absent.map(s=>[s.id,s.name,Math.ceil(s.absence!.remainingMs/1000),s.absence!.blocksGameplay]),pauser?.name]);
-      const html=`<section class="network-pause-panel"><h2 id="network-pause-title">${h('paused')}</h2>${pauser?`<p>${h('pausedBy',{name:pauser.name})}</p>`:''}<div class="network-absences">${absent.map(s=>`<article><span>${escape(seatName(s))} · ${h('seconds',{seconds:Math.ceil(s.absence!.remainingMs/1000)})}${s.absence!.blocksGameplay?'':` · ${h('spectator')}`}</span>${snapshot.creatorId===snapshot.ownId&&s.id!==snapshot.creatorId?this.button(u('excludeContinue'),`exclude:${s.id}`):''}</article>`).join('')}</div><div class="network-actions">${this.controls==='tilt'?this.button(u('configureTilt'),'tilt'):''}${eligible?this.button(u('resume'),'resume'):snapshot.manualPausedBy?`<p>${h('resumePermission')}</p>`:''}${this.button(networkText('networkSettings'),'preferences')}${this.button(u('toList'),'list')}</div></section>`;
-      if(overlay.dataset.renderKey!==renderKey){overlay.innerHTML=html;overlay.dataset.renderKey=renderKey;this.bind();}
+      if(overlay.dataset.renderKey!==renderKey){
+        const focusedAction=overlay.contains(document.activeElement)
+          ? (document.activeElement as HTMLElement).dataset.netAction : undefined;
+        overlay.innerHTML=`<div class="network-screen network-workshop release-screen network-pause-screen">
+          <header class="network-heading release-heading"><img class="network-brand" src="${logo}" alt="Bricks War">
+            <div><h1>${escape(networkText('online'))}</h1><p class="network-subtitle">${escape(snapshot.room.name)}</p></div>
+          </header>
+          <div class="network-content network-pause-content">
+            <section class="network-pause-panel release-panel">
+              <div class="network-mode-art network-pause-art" aria-hidden="true" style="--network-mode-art:url('${MAIN_MENU_PREVIEWS.network.image}')"><span>${escape(networkText('online'))}</span></div>
+              <h2 id="network-pause-title">${h('paused')}</h2>
+              ${pauser?`<p>${h('pausedBy',{name:pauser.name})}</p>`:''}
+              <div class="network-absences">${absent.map(s=>`<article><span>${escape(seatName(s))} · ${h('seconds',{seconds:Math.ceil(s.absence!.remainingMs/1000)})}${s.absence!.blocksGameplay?'':` · ${h('spectator')}`}</span>${snapshot.creatorId===snapshot.ownId&&s.id!==snapshot.creatorId?this.button(u('excludeContinue'),`exclude:${s.id}`):''}</article>`).join('')}</div>
+              ${!eligible&&snapshot.manualPausedBy?`<p>${h('resumePermission')}</p>`:''}
+              <div class="network-actions">${this.controls==='tilt'?this.button(u('configureTilt'),'tilt'):''}
+              ${eligible?this.button(u('resume'),'resume'):''}${this.button(u('toList'),'list')}
+              ${this.button(networkText('networkSettings'),'preferences')}</div>
+            </section>
+          </div>
+          <footer class="menu-metadata-footer">${gamepadFooterHintsMarkup()}</footer>
+        </div>`;
+        overlay.dataset.renderKey=renderKey;this.bind();
+        if(focusedAction)overlay.querySelector<HTMLButtonElement>(`[data-net-action="${CSS.escape(focusedAction)}"]`)
+          ?.focus({preventScroll:true});
+      }
     } else if(overlay.dataset.renderKey){delete overlay.dataset.renderKey;this.activateNavigation();}
   }
   private press(source:string,action:string):void {

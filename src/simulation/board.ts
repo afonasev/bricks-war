@@ -76,13 +76,15 @@ export function spawnPiece(board: BoardState, input: TetrominoKind | PieceDefini
 }
 
 export function canPlace(grid: Grid, piece: ActivePiece): boolean {
-  return pieceCells(piece).every(({ x, y }) => (
-    x >= 0
-    && x < BOARD_WIDTH
-    && y >= 0
-    && y < BOARD_HEIGHT
-    && grid[y]?.[x] === null
-  ));
+  // Placement search calls this for every candidate and every falling row.
+  // Read relative cells directly instead of allocating world-space positions.
+  const cells = piece.definition.rotations[piece.rotation % piece.definition.rotations.length] ?? [];
+  for (const cell of cells) {
+    const x = piece.x + cell.x;
+    const y = piece.y + cell.y;
+    if (!(x >= 0 && x < BOARD_WIDTH && y >= 0 && y < BOARD_HEIGHT && grid[y]?.[x] === null)) return false;
+  }
+  return true;
 }
 
 export function tryMove(board: BoardState, dx: number, dy: number): boolean {
@@ -115,7 +117,8 @@ export function tryRotateClockwise(board: BoardState): boolean {
 export function landingPiece(grid: Grid, piece: ActivePiece): ActivePiece | null {
   if (!canPlace(grid, piece)) return null;
   const landed = { ...piece };
-  while (canPlace(grid, { ...landed, y: landed.y + 1 })) landed.y += 1;
+  do { landed.y += 1; } while (canPlace(grid, landed));
+  landed.y -= 1;
   return landed;
 }
 

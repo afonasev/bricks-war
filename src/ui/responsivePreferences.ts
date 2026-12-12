@@ -53,6 +53,8 @@ export function configureResponsivePreferences(root: HTMLElement): void {
   const resetParent = reset?.parentElement;
   const resetNext = reset?.nextSibling ?? null;
   const apply = () => {
+    const focused = document.activeElement;
+    const restoreNetworkFocus = context === 'network' && (panel.contains(focused) || focused === document.body);
     if (reset && resetParent) {
       if (media.matches) panel.querySelector('.section-navigation')?.append(reset);
       else resetParent.insertBefore(reset, resetNext);
@@ -74,6 +76,14 @@ export function configureResponsivePreferences(root: HTMLElement): void {
     });
     if (media.matches && groups.some(({ element }) => element.hidden && element.contains(document.activeElement))) {
       (tabs.children[groups.findIndex(group => group.key === active)] as HTMLElement).focus({ preventScroll: true });
+    }
+    // A compact tab can disappear on rotation, or a focused row can move
+    // to another panel. Keep keyboard navigation inside the open dialog.
+    if (restoreNetworkFocus && (!panel.contains(document.activeElement)
+      || document.activeElement?.closest('[hidden]'))) {
+      const target = media.matches ? tabs.querySelector<HTMLElement>('[aria-selected="true"]')
+        : panel.querySelector<HTMLElement>('[data-network-prefs-back]');
+      target?.focus({preventScroll:true});
     }
   };
   groups.forEach(({ key, label, element }) => {

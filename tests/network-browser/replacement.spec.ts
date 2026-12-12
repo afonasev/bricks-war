@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+test.use({locale:'ru-RU'});
 test('replacement tab preserves shared seat credential and recovers after reload',async({context,page})=>{
   const room=`Replacement ${Date.now()}`;
   await page.goto('/?muted=1');await page.getByRole('button',{name:/^Сетевая игра/}).click();await page.getByRole('button',{name:'Создать лобби',exact:true}).click();

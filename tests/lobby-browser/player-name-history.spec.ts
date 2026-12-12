@@ -1,3 +1,4 @@
+import { openLocalLobby } from '../helpers/localLobby';
 import { test, expect, type Page } from '@playwright/test';
 const evidence = process.env.BRICKS_LOBBY_EVIDENCE!;
 async function boot(page: Page) {
@@ -108,4 +109,25 @@ test('actual match start updates recency; selecting a saved name does not; rende
   await page.locator('[data-join]').first().click();
   await page.locator('.is-editing [data-wheel-down]').click();
   await expect(page.locator('.is-editing [data-wheel-center]')).toHaveText('Давний');
+});
+
+for (const {locale, stored, expected} of [
+  {locale:'fr', stored:null, expected:'Joueur 1'},
+  {locale:'de', stored:'Игрок 1', expected:'Spieler 1'},
+  {locale:'de', stored:'Анна', expected:'Анна'},
+]) test(`lobby displays ${expected} without rewriting player names`, async ({page}) => {
+  await page.addInitScript(({locale,stored}) => {
+    localStorage.setItem('bricks-war:language:v1', locale);
+    if (stored) localStorage.setItem('bricks-war:player-names:v1', JSON.stringify([stored,'Игрок 2','Игрок 3','Игрок 4']));
+  }, {locale,stored});
+  await page.goto('/?muted=1');
+  const readNames = () => page.evaluate(() => localStorage.getItem('bricks-war:player-names:v1'));
+  const original = await readNames();
+  await openLocalLobby(page,'battle');
+  const heading = page.locator('[data-lobby-slot="0"] h2');
+  await expect(heading).toHaveText(expected);
+  await page.locator('[data-edit="0"]').click();
+  await expect(page.locator('.lobby-theme-wheel')).toBeVisible();
+  await expect(heading).toHaveText(expected);
+  expect(await readNames()).toBe(original);
 });

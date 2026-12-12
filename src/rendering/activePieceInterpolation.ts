@@ -70,3 +70,30 @@ export class ActivePieceInterpolation {
     };
   }
 }
+
+/** Remote fields may receive several identical poses between two translations.
+ * Start moving on the first frame and complete the remaining travel in 33 ms. */
+export class RemotePieceInterpolation {
+  private poses = new Map<string, {pose: PiecePose; from: PiecePose; start: number}>();
+
+  reset(): void { this.poses.clear(); }
+
+  sample(participant: ParticipantState, now: number): ActivePiece | null {
+    const id = participant.config.id;
+    const active = participant.board.active;
+    const pose = poseFor(participant);
+    if (!active || !pose || !participant.board.alive) {
+      this.poses.delete(id);
+      return active;
+    }
+    const last = this.poses.get(id);
+    if (!last || last.pose.x !== pose.x || last.pose.y !== pose.y ||
+        last.pose.rotation !== pose.rotation || last.pose.spawnSerial !== pose.spawnSerial || last.pose.id !== pose.id) {
+      this.poses.set(id, {pose, from: last && isTranslation(last.pose, pose) ? last.pose : pose, start: now});
+    }
+    const {from, start, pose: target} = this.poses.get(id)!;
+    const progress = Math.min(1, (now - start + 1000 / 60) / 50);
+    if (progress === 1 || from === target) return active;
+    return {...active, x: from.x + (active.x - from.x) * progress, y: from.y + (active.y - from.y) * progress};
+  }
+}

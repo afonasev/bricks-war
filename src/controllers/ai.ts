@@ -11,7 +11,7 @@ import {
   type Rotation,
   type TetrominoKind,
 } from '../domain/types';
-import { canPlace, placeAndClear, tryMove, tryRotateClockwise } from '../simulation/board';
+import { canPlace, clearCompletedLines, placeAndClear, tryMove, tryRotateClockwise } from '../simulation/board';
 import { deriveSeed, SeededRandom } from '../simulation/random';
 import { pieceBounds, pieceDefinition } from '../simulation/tetrominoes';
 import type { GameTuning } from '../domain/gameTuning';
@@ -79,32 +79,109 @@ export function evaluateGrid(grid: Grid, lines: number, simple = false): number 
 
 /** A height near the spawn area is much more dangerous than the same height low down. */
 export function evaluateExpertGrid(grid: Grid, lines: number): number {
-  const heights: number[] = [];
+  let height = 0;
+  let totalHeight = 0;
+  let previousHeight = 0;
+  let roughness = 0;
   let holes = 0;
   for (let x = 0; x < BOARD_WIDTH; x++) {
-    let first = BOARD_HEIGHT;
-    for (let y = 0; y < BOARD_HEIGHT; y++) {
-      if (grid[y]?.[x]) first = Math.min(first, y);
-      else if (first < y) holes++;
+    let y = 0;
+    while (y < BOARD_HEIGHT && !grid[y]?.[x]) y++;
+    const columnHeight = BOARD_HEIGHT - y;
+    height = Math.max(height, columnHeight);
+    totalHeight += columnHeight;
+    if (x > 0) roughness += Math.abs(columnHeight - previousHeight);
+    previousHeight = columnHeight;
+    for (y++; y < BOARD_HEIGHT; y++) {
+      if (!grid[y]?.[x]) holes++;
     }
-    heights.push(BOARD_HEIGHT - first);
   }
-  const height = Math.max(...heights);
-  const roughness = heights.slice(1).reduce((sum, h, i) => sum + Math.abs(h - heights[i]!), 0);
-  return lines * 800 - heights.reduce((sum, h) => sum + h, 0) * 10
+  return expertGridScore(lines, totalHeight, holes, roughness, height);
+}
+
+function expertGridScore(lines: number, totalHeight: number, holes: number, roughness: number, height: number): number {
+  return lines * 800 - totalHeight * 10
     - holes * 180 - roughness * 15 - height * 20 - Math.max(0, height - 12) ** 2 * 80;
 }
 
-type DetailedPlacement = { plan: PlacementPlan; grid: Grid; lines: number };
+type DetailedPlacementResult = { grid: Grid; lines: number };
+type DetailedPlacement = DetailedPlacementResult & { plan: PlacementPlan };
 
-function expertResult(grid: Grid, active: ActivePiece): ReturnType<typeof placeAndClear> {
-  const result = placeAndClear(grid, active);
-  // Anomaly clears burn this many bottom rows after the ordinary line clear.
-  if (result && active.definition.source === 'anomaly' && result.lines > 0) {
-    result.grid.splice(BOARD_HEIGHT - result.lines, result.lines);
-    result.grid.unshift(...Array.from({ length: result.lines }, () => Array(BOARD_WIDTH).fill(null)));
+function createExpertPlacementSearch(grid: Grid) {
+  const isFull = (row: Grid[number]) => row.every(cell => cell !== null && cell !== 'garbage');
+  const hasFullRow = grid.some(isFull);
+
+  // For each empty cell, store how far it can fall before a settled cell or the floor.
+  const dropDistances = new Uint8Array(BOARD_WIDTH * BOARD_HEIGHT);
+  const columnHeights = new Uint8Array(BOARD_WIDTH);
+  let occupiedCells = 0;
+  for (let x = 0; x < BOARD_WIDTH; x++) {
+    let obstacle = BOARD_HEIGHT;
+    for (let y = BOARD_HEIGHT - 1; y >= 0; y--) {
+      if (grid[y]?.[x] === null) dropDistances[y * BOARD_WIDTH + x] = obstacle - y - 1;
+      else {
+        obstacle = y;
+        occupiedCells++;
+      }
+    }
+    columnHeights[x] = BOARD_HEIGHT - obstacle;
   }
-  return result;
+
+  return (active: ActivePiece): (DetailedPlacementResult & { key: string; score: number }) | null => {
+    if (!canPlace(grid, active)) return null;
+    const cells = active.definition.rotations[active.rotation % active.definition.rotations.length] ?? [];
+    let drop = BOARD_HEIGHT;
+    for (const cell of cells) {
+      drop = Math.min(drop, dropDistances[(active.y + cell.y) * BOARD_WIDTH + active.x + cell.x]!);
+    }
+    const landedY = active.y + drop;
+    const placed = grid.slice();
+    const positions: number[] = [];
+    const touchedRows: number[] = [];
+    for (const cell of cells) {
+      const y = landedY + cell.y;
+      const x = active.x + cell.x;
+      if (placed[y] === grid[y]) {
+        placed[y] = grid[y]!.slice();
+        touchedRows.push(y);
+      }
+      placed[y]![x] = active.definition.settledKind;
+      positions.push(y * BOARD_WIDTH + x);
+    }
+    const lines = hasFullRow || touchedRows.some(y => isFull(placed[y]!)) ? clearCompletedLines(placed) : 0;
+    if (lines > 0) {
+      // Anomaly clears also burn bottom rows. Key the final field after both operations.
+      if (active.definition.source === 'anomaly') {
+        placed.splice(BOARD_HEIGHT - lines, lines);
+        placed.unshift(...Array.from({ length: lines }, () => Array(BOARD_WIDTH).fill(null)));
+      }
+      return { grid: placed, lines, key: '!' + gridSignature(placed), score: evaluateExpertGrid(placed, lines) };
+    }
+
+    // The input field and settled kind are fixed in one search. Without a clear,
+    // the added cells identify the whole result. Clears always remove occupied cells.
+    positions.sort((a, b) => a - b);
+    const heights = columnHeights.slice();
+    for (const cell of cells) {
+      const x = active.x + cell.x;
+      heights[x] = Math.max(heights[x]!, BOARD_HEIGHT - landedY - cell.y);
+    }
+    let totalHeight = 0;
+    let roughness = 0;
+    let height = 0;
+    for (let x = 0; x < BOARD_WIDTH; x++) {
+      const columnHeight = heights[x]!;
+      totalHeight += columnHeight;
+      height = Math.max(height, columnHeight);
+      if (x > 0) roughness += Math.abs(columnHeight - heights[x - 1]!);
+    }
+    // Every cell below a column top is occupied or a hole.
+    const holes = totalHeight - occupiedCells - cells.length;
+    return {
+      grid: placed, lines, key: '.' + String.fromCharCode(...positions),
+      score: expertGridScore(lines, totalHeight, holes, roughness, height),
+    };
+  };
 }
 
 /** Search only maneuvers that can actually be issued at the current pose. */
@@ -113,18 +190,19 @@ function reachableExpertPlacements(board: BoardState): DetailedPlacement[] {
   const queue = [{ active: board.active, route: [] as GameAction[] }];
   const poses = new Set<string>();
   const landings = new Set<string>();
+  const place = createExpertPlacementSearch(board.grid);
   const candidates: DetailedPlacement[] = [];
   for (let i = 0; i < queue.length; i++) {
     const { active, route } = queue[i]!;
     const key = `${active.rotation}:${active.x}:${active.y}`;
     if (poses.has(key)) continue;
     poses.add(key);
-    const result = expertResult(board.grid, active);
+    const result = place(active);
     if (!result) continue;
-    const landingKey = gridSignature(result.grid);
+    const { grid, lines, key: landingKey, score } = result;
     if (!landings.has(landingKey)) {
       landings.add(landingKey);
-      candidates.push({ plan: { rotation: active.rotation, x: active.x, score: evaluateExpertGrid(result.grid, result.lines), route }, ...result });
+      candidates.push({ plan: { rotation: active.rotation, x: active.x, score, route }, grid, lines });
     }
     for (const action of ['move-left', 'move-right', 'rotate-clockwise'] as const) {
       const probe = { ...board, active };
@@ -269,6 +347,7 @@ function enumerateDetailed(
   expert = false,
 ): Array<{ plan: PlacementPlan; grid: Grid; lines: number }> {
   const definition = pieceDefinition(input);
+  const placeExpert = expert ? createExpertPlacementSearch(grid) : null;
   const detailed: Array<{ plan: PlacementPlan; grid: Grid; lines: number }> = [];
   const seen = new Set<string>();
   for (let rotation = 0; rotation < definition.rotations.length; rotation += 1) {
@@ -277,14 +356,15 @@ function enumerateDetailed(
     const maxX = Math.max(...cells.map((cell) => cell.x));
     for (let x = -minX; x <= BOARD_WIDTH - 1 - maxX; x += 1) {
       const piece: ActivePiece = { definition, rotation: rotation as Rotation, x, y: startY };
-      const result = expert ? expertResult(grid, piece) : placeAndClear(grid, piece);
+      const expertPlacement = placeExpert?.(piece);
+      const result = placeExpert ? expertPlacement : placeAndClear(grid, piece);
       if (!result) continue;
       // Preserve lower-level policy; Expert keys retain empty-column positions.
-      const occupied = expert ? gridSignature(result.grid) : result.grid.map((row) => row.join('')).join('|');
+      const occupied = expertPlacement?.key ?? result.grid.map((row) => row.join('')).join('|');
       if (seen.has(occupied)) continue;
       seen.add(occupied);
       detailed.push({
-        plan: { rotation: rotation as Rotation, x, score: expert ? evaluateExpertGrid(result.grid, result.lines) : evaluateGrid(result.grid, result.lines, simple) },
+        plan: { rotation: rotation as Rotation, x, score: expertPlacement?.score ?? evaluateGrid(result.grid, result.lines, simple) },
         grid: result.grid,
         lines: result.lines,
       });

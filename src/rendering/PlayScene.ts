@@ -36,7 +36,7 @@ import {
 } from './arenaLayout';
 import { anomalyGlowStyle, anomalyOutlineSegments } from './anomalyGlow';
 import { conflictPresentationForParticipant } from './conflictPresentation';
-import { ActivePieceInterpolation } from './activePieceInterpolation';
+import { ActivePieceInterpolation, RemotePieceInterpolation } from './activePieceInterpolation';
 import { fixedStepCatchUp, MAX_FIXED_STEPS_PER_RENDER } from './fixedStepCatchUp';
 import { playfieldRenderKey, staticPlayfieldRenderKey } from './renderInvalidation';
 import { drawStyledTile, type StyledTileOptions } from './tileRenderer';
@@ -113,6 +113,8 @@ export class PlayScene extends Phaser.Scene {
   private lastLayoutKey = '';
   private lastStaticRenderKey = '';
   private lastRenderKey = '';
+  private readonly remotePieces = new RemotePieceInterpolation();
+  private remoteRoster = '';
   private readonly activePieceInterpolation = new ActivePieceInterpolation();
   private readonly heldPauseButtons = new Map<number, boolean>();
   private readonly fireBands = new Map<string, FireBandLayer>();
@@ -190,8 +192,13 @@ export class PlayScene extends Phaser.Scene {
     this.viewport?.refreshDensity();
     if (this.runtime.engine.kind === 'network') {
       this.runtime.engine.step(delta);
-      this.activePieceInterpolation.reset(this.runtime.engine.state.participants);
-      this.runtime.onState(this.runtime.engine.state);
+      const state = this.runtime.engine.state;
+      const roster = state.participants.map(p=>p.config.id).join(',');
+      if(roster!==this.remoteRoster || state.phase!=='playing' || state.globalEventHold || state.anomalyTransition || this.calmEffects) {
+        this.remotePieces.reset();
+      }
+      this.remoteRoster = roster;
+      this.runtime.onState(state);
       this.renderState();
       return;
     }
@@ -559,11 +566,13 @@ export class PlayScene extends Phaser.Scene {
           }
         }
       }
-      const renderedActive = arrival ? participant.board.active : this.activePieceInterpolation.renderPiece(
-        participant,
-        this.accumulator / FIXED_STEP_MS,
-        this.calmEffects,
-      ) ?? participant.board.active;
+      const state = this.runtime.engine.state;
+      let renderedActive = participant.board.active;
+      if (!arrival && this.runtime.engine.kind === 'local') {
+        renderedActive = this.activePieceInterpolation.renderPiece(participant, this.accumulator / FIXED_STEP_MS, this.calmEffects) ?? renderedActive;
+      } else if (!arrival && participant !== state.participants[0] && !this.calmEffects && state.phase === 'playing' && !state.globalEventHold && !state.anomalyTransition) {
+        renderedActive = this.remotePieces.sample(participant, this.time.now) ?? renderedActive;
+      }
       const activeCells = pieceCells(renderedActive);
       for (const cell of activeCells) {
         const visibleY = cell.y - HIDDEN_ROWS;

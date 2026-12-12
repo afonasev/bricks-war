@@ -15,7 +15,7 @@ process.on('message',(message:{type:string;credentials?:Credential[]})=>{
     socket.on('upgrade',response=>transportSockets.push(response.socket));
     const assembly=new SnapshotAssembly();let acknowledged=false;let inputEpoch=0,seq=0;let publicationId='';
     socket.on('error',error=>process.send?.({type:'error',message:error.message}));
-    socket.on('open',()=>socket.send(JSON.stringify({type:'hello',credential,protocol:PROTOCOL_VERSION,rulesVersion:RULES_VERSION,snapshotAcks:true})));
+    socket.on('open',()=>socket.send(JSON.stringify({type:'hello',credential,protocol:PROTOCOL_VERSION,rulesVersion:RULES_VERSION,snapshotAcks:true,snapshotDeltas:true})));
     socket.on('message',raw=>{
       const bytes=Buffer.byteLength(raw.toString());maxMessageBytes=Math.max(maxMessageBytes,bytes);totalWireBytes+=bytes;
       const message=JSON.parse(raw.toString());if(message.type!=='snapshot-manifest'&&message.type!=='snapshot-part')return;

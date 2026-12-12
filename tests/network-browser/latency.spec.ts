@@ -8,7 +8,7 @@ async function enter(page:Page){await page.goto('/?muted=1');await page.getByRol
 for(const variant of [2,7,8,'battle-2','mixed','battle-7','battle-8','teams-mixed'] as const){const mixed=variant==='mixed'||variant==='teams-mixed';const count=mixed?2:typeof variant==='number'?variant:variant==='battle-2'?2:variant==='battle-7'?7:8;test(`${variant} contexts RTT 150±50ms prediction and confirmed other-board latency`,async({browser,baseURL})=>{
   const isolatedDevices=process.env.BRICKS_NETWORK_ISOLATED_DEVICES==='1';
   const devices:Browser[]=isolatedDevices?await Promise.all(Array.from({length:count},()=>browser.browserType().launch({channel:'chrome',args:['--mute-audio']}))):[];
-  const contexts=await Promise.all(Array.from({length:count},(_,index)=>(devices[index]??browser).newContext({baseURL,viewport:{width:800,height:900}})));
+  const contexts=await Promise.all(Array.from({length:count},(_,index)=>(devices[index]??browser).newContext({baseURL,locale:'ru-RU',viewport:{width:800,height:900}})));
   const pages=await Promise.all(contexts.map(c=>c.newPage()));
   let ownId='';
   const presses:{sequence:number;at:number;input:unknown}[]=[];
@@ -76,6 +76,9 @@ for(const variant of [2,7,8,'battle-2','mixed','battle-7','battle-8','teams-mixe
     for(const page of pages){await expect(page.locator('.network-seat-state').filter({hasText:'Возвращается'})).toHaveCount(0);await openNetworkProfile(page);const control=page.getByRole('combobox',{name:'Управление на этом устройстве'});if(await page.locator('#network-controls').inputValue()!=='keyboard'){await control.click();await page.getByRole('option',{name:'WASD',exact:true}).click();}await expect(page.locator('#network-controls')).toHaveValue('keyboard');await expect(control).toContainText('WASD');}
     if(variant==='teams-mixed'){await other.getByRole('combobox',{name:'Команда',exact:true}).click();await other.getByRole('option',{name:'Команда 2',exact:true}).click();await expect(other.locator('#network-team select')).toHaveValue('team-2');}
     if(mixed)for(let i=0;i<6;i++){await host.getByRole('button',{name:'Добавить ИИ',exact:true}).click();await expect(host.locator('.network-roster li[data-kind=ai]')).toHaveCount(i+1);const editor=host.locator('.network-ai-editor').last();await editor.locator('summary').click();await editor.getByRole('combobox',{name:'Сложность ИИ'}).click();await host.getByRole('option',{name:'Эксперт',exact:true}).click();await editor.getByRole('button',{name:'Сохранить ИИ',exact:true}).click();await expect(host.locator('.network-seat-copy small').filter({hasText:'ИИ · Эксперт'})).toHaveCount(i+1);}
+    // Observe the first full checkpoint, before the match switches to relative updates.
+    ownId=(await host.locator('[data-own="true"]').getAttribute('data-seat-id'))!;
+    await relay.observe(ownId);
     for(const page of pages)await page.getByRole('button',{name:'Готов',exact:true}).click();
     await expect(host.getByRole('button',{name:'Начать',exact:true})).toBeEnabled();await host.getByRole('button',{name:'Начать',exact:true}).click();
     await expect(host.locator('.network-arena')).toHaveAttribute('data-phase','playing',{timeout:15000});
@@ -90,8 +93,7 @@ for(const variant of [2,7,8,'battle-2','mixed','battle-7','battle-8','teams-mixe
       const restore=MatchEngine.restorePrediction;MatchEngine.restorePrediction=function(...args:any[]){const at=performance.now();const result=restore.apply(this,args);record({kind:'restore',ms:performance.now()-at});return result;};
       const advance=OwnPrediction.prototype.advanceTo;OwnPrediction.prototype.advanceTo=function(...args:any[]){const at=performance.now(),before=this.tick;const result=advance.apply(this,args);record({kind:'replay',ms:performance.now()-at,ticks:this.tick-before});return result;};
     });
-    ownId=(await host.locator('.network-arena').getAttribute('data-own-id'))!;
-    await relay.observe(ownId);
+    await expect(host.locator('.network-arena')).toHaveAttribute('data-own-id',ownId);
     for(let sample=0;sample<24;sample++){
       const pressCount=presses.length;
       const direction=sample%2?'KeyD':'KeyA';

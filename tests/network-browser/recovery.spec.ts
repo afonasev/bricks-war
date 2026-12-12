@@ -4,8 +4,8 @@ import {delayRelay} from './delayRelay';
 import {mkdir,writeFile} from 'node:fs/promises';
 for(const profile of ['late','bandwidth'] as const)test(`guest ${profile} delivery does not create a reconnect loop`,async({browser,baseURL})=>{
   let gameplayInputs=0;const relay=await delayRelay(baseURL!,()=>{gameplayInputs++;},()=>{},profile==='late'?{oneWayMs:[400,500]}:{oneWayMs:[50,100],bytesPerSecond:32000,compression:true});
-  const hostContext=await browser.newContext({baseURL,viewport:{width:1600,height:900}});
-  const guestContext=await browser.newContext({baseURL,viewport:{width:390,height:844}});
+  const hostContext=await browser.newContext({baseURL,locale:'ru-RU',viewport:{width:1600,height:900}});
+  const guestContext=await browser.newContext({baseURL,locale:'ru-RU',viewport:{width:390,height:844}});
   await guestContext.addInitScript(({url})=>{const Native=window.WebSocket;window.WebSocket=class extends Native{
     constructor(target:string|URL,protocols?:string|string[]){const resolved=new URL(target,location.href);super(resolved.pathname==='/network/socket'?url:target,protocols);}
   };},{url:relay.url});
@@ -15,7 +15,7 @@ for(const profile of ['late','bandwidth'] as const)test(`guest ${profile} delive
   for(const page of [host,guest])page.on('pageerror',e=>errors.push(e.message));
   const room=`Recovery ${profile} ${Date.now()}`;
   try {
-    for(const page of [host,guest]){await page.goto('/');await page.getByRole('button',{name:/^Сетевая игра/}).click();}
+    for(const page of [host,guest]){await page.goto('/?muted=1');await page.getByRole('button',{name:/^Сетевая игра/}).click();}
     await host.getByRole('button',{name:'Создать лобби',exact:true}).click();await host.getByLabel('Название лобби').fill(room);await host.getByLabel('Ваше имя',{exact:true}).fill('Host');await host.getByRole('button',{name:'Создать',exact:true}).click();
     await expect(host.getByRole('heading',{name:room})).toBeVisible();
     await guest.locator('.network-lobby').filter({hasText:room}).getByRole('button',{name:'Войти'}).click();await guest.getByLabel('Ваше имя',{exact:true}).fill('Guest');await guest.getByRole('button',{name:'Войти',exact:true}).click();
@@ -36,7 +36,7 @@ for(const profile of ['late','bandwidth'] as const)test(`guest ${profile} delive
     await expect(guest.locator('#network-status')).toHaveText('Подключено',{timeout:5000});
     expect(gameplayInputs).toBeGreaterThan(0);expect(guestSockets).toBe(1);expect(guestCloses).toBe(0);expect(errors).toEqual([]);
     expect(relay.metrics().maxQueuedBytes).toBeLessThan(128*1024);
-    const evidence='evidence/fix-network-reconnect-loop';await mkdir(evidence,{recursive:true});
+    const evidence=process.env.BRICKS_NETWORK_RECOVERY_EVIDENCE_DIR??'evidence/fix-network-reconnect-loop';await mkdir(evidence,{recursive:true});
     await writeFile(`${evidence}/recovery-${profile}.json`,JSON.stringify({profile,guestSockets,guestCloses,initialEpoch,inputs,gameplayInputs,recoveries,maxQueuedBytes:relay.metrics().maxQueuedBytes,errors},null,2));
     await host.screenshot({path:`${evidence}/recovery-${profile}-wide.png`});await guest.screenshot({path:`${evidence}/recovery-${profile}-phone.png`});
   }finally{await hostContext.close();await guestContext.close();await relay.close();}

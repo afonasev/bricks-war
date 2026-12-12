@@ -2,12 +2,12 @@ import { isIP } from 'node:net';
 import { createServer, type IncomingMessage } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { RoomService, RoomError, type Room, type Seat } from './rooms';
-import { SnapshotPublisher } from './publication';
+import { SnapshotPublisher, type Publication, type SnapshotBase } from './publication';
 import { MAX_INPUT_BYTES, MAX_SNAPSHOT_BYTES, type ClientCommand } from '../src/network/protocol';
 import { GlobalRatingStore } from './globalRating';
 import { GLOBAL_RATING_RULESET, isRatingAttempt } from '../src/domain/globalRating';
 
-interface Link { socket: WebSocket; room: Room; seat: Seat; epoch: number; revision: number; snapshotAcks: boolean; outstanding: string[]; coalesced: boolean }
+interface Link { socket: WebSocket; room: Room; seat: Seat; epoch: number; revision: number; snapshotAcks: boolean; compact:boolean; base?:SnapshotBase; outstanding: string[]; coalesced: boolean }
 export interface CycleMetrics {durationMs:number;publicationMs:number;wireBytes:number;maxBufferedBytes:number;schedulerLagMs:number}
 // This header is overwritten by our loopback reverse proxy. Never trust it on direct connections.
 export function networkClientAddress(request: Pick<IncomingMessage, 'headers'> & {socket: Pick<IncomingMessage['socket'], 'remoteAddress'>}, trustProxy = false): string {
@@ -98,12 +98,19 @@ export function createNetworkServer(service = new RoomService(), allowedOrigins:
     if(!eligible.length)return;
     const started=performance.now();
     try {
-      const publication=publisher.prepare(service,room);
+      const full=publisher.prepare(service,room,eligible.some(link=>link.compact));
+      const variants=new Map<SnapshotBase,Publication>();
       for(const link of eligible) {
+        let publication=full;
+        if(link.compact && link.base && full.base) {
+          publication=variants.get(link.base) ?? publisher.relativeTo(full,link.base);
+          variants.set(link.base,publication);
+        }
         const manifest=publisher.manifest(publication,link.seat,link.snapshotAcks);
         // Reserve 14 bytes per WebSocket frame for transport framing. No per-client historical queue.
         if(link.socket.bufferedAmount+publication.wireBytes+Buffer.byteLength(manifest)+(publication.frames.length+1)*14>MAX_SNAPSHOT_BYTES*2)continue;
         link.socket.send(manifest);for(const frame of publication.frames)link.socket.send(frame);
+        if(link.compact)link.base=full.base;
         if(link.snapshotAcks)link.outstanding.push(publication.snapshotId);
         link.coalesced=false;
         link.revision=publication.revision;wireBytes+=publication.wireBytes+Buffer.byteLength(manifest);
@@ -137,7 +144,7 @@ export function createNetworkServer(service = new RoomService(), allowedOrigins:
           for (const old of links) if (old.seat === connected.seat) {
             old.socket.send(JSON.stringify({type: 'replaced', message: 'Управление открыто в другой вкладке.'})); old.socket.close(1000);
           }
-          link = {socket, ...connected, revision: -1, snapshotAcks: command.snapshotAcks===true, outstanding: [], coalesced: false}; links.add(link); clearTimeout(authTimeout);
+          link = {socket, ...connected, revision: -1, snapshotAcks: command.snapshotAcks===true, compact:command.snapshotAcks===true&&command.snapshotDeltas===true, outstanding: [], coalesced: false}; links.add(link); clearTimeout(authTimeout);
         } else if(command.type==='ping') {
           if (Number.isFinite(command.nonce)) socket.send(JSON.stringify({type:'pong',nonce:command.nonce}));
           return;

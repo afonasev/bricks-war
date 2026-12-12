@@ -59,6 +59,7 @@ export const networkErrorEn = {
   netError57: 'Control is open in another tab.',
   netError58: 'Control connection was replaced.',
   netError59: 'This AI is not in the lobby.',
+  netError61: 'Update the game. The rating rules have changed.',
   netError60: 'This participant cannot be removed.'
 } as const;
 
@@ -125,6 +126,7 @@ const errorTranslations = {
   netError57: ['Управление открыто в другой вкладке.', 'Le contrôle est ouvert dans un autre onglet.', 'Die Steuerung ist in einem anderen Tab geöffnet.', 'El control está abierto en otra pestaña.', '操作権限は別のタブで開かれています。', '控制已在另一个标签页中打开。'],
   netError58: ['Управляющее соединение заменено.', 'La connexion de contrôle a été remplacée.', 'Die Steuerungsverbindung wurde ersetzt.', 'La conexión de control ha sido sustituida.', '制御接続が置き換えられました。', '控制连接已被替换。'],
   netError59: ['Этот ИИ отсутствует в лобби.', 'Cette IA n’est pas dans le salon.', 'Diese KI ist nicht in der Lobby.', 'Esta IA no está en la sala.', 'このAIはロビーにいません。', '该 AI 不在房间中。'],
+  netError61: ['Обновите игру: правила рейтинга изменились.', 'Mettez le jeu à jour. Les règles du classement ont changé.', 'Aktualisiere das Spiel. Die Ranglistenregeln haben sich geändert.', 'Actualiza el juego. Han cambiado las reglas de clasificación.', 'レーティングのルールが変更されました。ゲームを更新してください。', '排名规则已更改，请更新游戏。'],
   netError60: ['Этот участник не может быть исключён.', 'Ce participant ne peut pas être exclu.', 'Diese teilnehmende Person kann nicht entfernt werden.', 'No se puede expulsar a este participante.', 'この参加者は退出させられません。', '无法移除此参与者。']
 } as const;
 

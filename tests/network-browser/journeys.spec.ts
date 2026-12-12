@@ -14,12 +14,17 @@ async function readableLobby(page:Page) {
     const text=[...document.querySelectorAll<HTMLElement>('.network-screen strong,.network-screen button,.network-screen textarea,.network-screen label,.network-screen .menu-select-value')].filter(visible);
     const failures=text.filter(e=>e.scrollWidth>e.clientWidth+2||e.scrollHeight>e.clientHeight+2).map(e=>`clipped:${e.textContent}`);
     const controls=[...document.querySelectorAll<HTMLElement>('.network-screen button,.network-screen textarea,.network-screen input,.network-screen h1,.network-screen .network-roster li')].filter(visible);
+    const paintedVerticalBounds=(element:HTMLElement)=>{
+      const {top,bottom,left,right}=element.getBoundingClientRect();
+      const scroller=element.closest('.network-lobby-scroll')?.getBoundingClientRect();
+      return {top:Math.max(top,scroller?.top??top),bottom:Math.min(bottom,scroller?.bottom??bottom),left,right};
+    };
     for(let i=0;i<controls.length;i++) {
-      const a=controls[i]!,r=a.getBoundingClientRect();
-      if(r.left < -1 || r.right > innerWidth+1)failures.push(`outside:${a.textContent}`);
+      const a=controls[i]!,bounds=a.getBoundingClientRect(),r=paintedVerticalBounds(a);
+      if(bounds.left < -1 || bounds.right > innerWidth+1)failures.push(`outside:${a.textContent}`);
       for(const b of controls.slice(i+1)) {
         if(a.contains(b)||b.contains(a))continue;
-        const q=b.getBoundingClientRect();
+        const q=paintedVerticalBounds(b);
         if(Math.min(r.right,q.right)-Math.max(r.left,q.left)>1&&Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top)>1)failures.push(`overlap:${a.textContent}/${b.textContent}`);
       }
     }
@@ -45,6 +50,11 @@ for(const count of [2,4,8])test(`${count} independent contexts create join own-s
     }
     await readableLobby(host);await readableLobby(pages[count-1]!);
     if(count===8) {
+      await host.setViewportSize({width:390,height:844});
+      await expect(host.locator('#network-rules')).toBeHidden();
+      await expect(host.locator('[data-own="true"]')).toBeInViewport({ratio:1});
+      await expect(host.locator('[data-net-action="start"]')).toBeInViewport({ratio:1});
+      await host.setViewportSize({width:1600,height:900});
       const phone=pages[count-1]!;
       await phone.locator('.network-personal-panel summary').click();
       await phone.getByRole('combobox',{name:'Вид фигур',exact:true}).click();
@@ -57,11 +67,15 @@ for(const count of [2,4,8])test(`${count} independent contexts create join own-s
       }
       await phone.setViewportSize({width:390,height:844});
     }
-    for(const page of pages)await expect(page.getByRole('combobox',{name:'Ускорение',exact:true})).toHaveCount(0);
+    for(const page of pages){
+      await page.locator('.network-rules-summary').click();
+      await expect(page.getByRole('combobox',{name:'Ускорение',exact:true})).toHaveCount(0);
+    }
     await host.getByRole('combobox',{name:'Темп битвы',exact:true}).click();await host.getByRole('option',{name:'Спортивный',exact:true}).click();
     await host.getByRole('button',{name:'Применить правила'}).click();
     await expect.poll(()=>rulesFrames.some(frame=>{const command=frame as {type:string;rules:{mode:string;battleDifficulty:string;softDrop:string;conflictEnabled:boolean;matchVariant:string}};return command.type==='rules'&&command.rules.mode==='survival'&&command.rules.battleDifficulty==='sport'&&command.rules.softDrop==='slow'&&command.rules.conflictEnabled===false&&command.rules.matchVariant==='free-for-all';})).toBe(true);
     for(const page of pages.slice(1)){await expect(page.getByRole('combobox',{name:'Темп битвы',exact:true})).toBeDisabled();await expect(page.getByRole('combobox',{name:'Темп битвы',exact:true})).toContainText('Спортивный');}
+    for(const page of pages)await page.locator('.network-rules-summary').click();
     for(const page of pages){await openNetworkProfile(page);await page.getByRole('combobox',{name:'Управление на этом устройстве'}).click();await page.getByRole('option',{name:'WASD'}).click();await page.getByRole('button',{name:'Готов',exact:true}).click();}
     await expect(host.getByRole('button',{name:'Начать',exact:true})).toBeEnabled();await host.getByRole('button',{name:'Начать',exact:true}).click();
     for(const page of pages){await expect(page.locator('.network-arena')).toHaveAttribute('data-total',String(count));}
@@ -92,6 +106,29 @@ for(const count of [2,4,8])test(`${count} independent contexts create join own-s
       await new Promise(resolve=>setTimeout(resolve,1000));
     }
     for(const page of pages){await expect(page.getByRole('heading',{name:'Результаты',exact:true})).toBeVisible({timeout:45000});await expect(page.locator('.network-roster li')).toHaveCount(count);}
+    for(const page of pages){
+      await expect(page.locator('.network-results-roster .network-piece')).toHaveCount(count);
+      await expect(page.locator('.network-results-roster li[data-own="true"]')).toContainText('Вы');
+      await expect(page.locator('.network-result-columns')).toContainText('Выживание');
+      await expect(page.locator('.network-result-score')).toHaveCount(count);
+      const bounds=await page.locator('.network-results-roster').evaluate(list=>{
+        const column=document.querySelector('.network-result-columns b')!.getBoundingClientRect();
+        const table=list.getBoundingClientRect();
+        return Array.from(list.children).map(row=>{
+          const rect=row.getBoundingClientRect();
+          const score=row.querySelector('.network-result-score')!.getBoundingClientRect();
+          return {top:rect.top,bottom:rect.bottom,leftInset:rect.left-table.left,rightInset:table.right-rect.right,scoreOffset:score.right-column.right};
+        });
+      });
+      for(const row of bounds){
+        expect(Math.abs(row.leftInset)).toBeLessThanOrEqual(1);
+        expect(Math.abs(row.rightInset)).toBeLessThanOrEqual(1);
+        expect(Math.abs(row.scoreOffset)).toBeLessThanOrEqual(1);
+      }
+      for(let index=1;index<bounds.length;index++){
+        expect(bounds[index]!.top).toBeGreaterThanOrEqual(bounds[index-1]!.bottom);
+      }
+    }
     if(process.env.BRICKS_NETWORK_JOURNEY_SHOTS)for(const [width,height] of [[1440,960],[390,844]]){await host.setViewportSize({width:width!,height:height!});await host.screenshot({path:`${process.env.BRICKS_NETWORK_JOURNEY_SHOTS}/results-${count}-${width}.png`});}
     await host.getByRole('button',{name:'В лобби',exact:true}).click();await expect(host.getByRole('heading',{name:roomName})).toBeVisible();
     expect(errors).toEqual([]);

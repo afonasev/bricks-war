@@ -1852,7 +1852,8 @@ export class BricksWarApp {
     if (!desktop || this.root.querySelector('[data-display-confirm]')) return;
     this.desktopDisplay = await desktop.setDisplay(value);
     const backdrop = document.createElement('div'); backdrop.className = 'profile-choice-backdrop';
-    backdrop.innerHTML = `<section class="release-panel profile-choice" data-display-confirm role="dialog" aria-modal="true" aria-labelledby="display-confirm-title"><h2 id="display-confirm-title">${tr('keepDisplay')}</h2><p>${tr('keepDisplayHint')}</p><button data-display-yes type="button" data-ui-focus>${tr('keep')}</button><button data-display-no type="button" data-ui-focus>${tr('revert')}</button></section>`;
+    const networkBackGlyph = this.network ? faceGlyph('back', '', true) : '';
+    backdrop.innerHTML = `<section class="release-panel profile-choice" data-display-confirm role="dialog" aria-modal="true" aria-labelledby="display-confirm-title"><h2 id="display-confirm-title">${tr('keepDisplay')}</h2><p>${tr('keepDisplayHint')}</p><button data-display-yes type="button" data-ui-focus>${tr('keep')}</button><button data-display-no type="button" data-ui-focus>${networkBackGlyph}${tr('revert')}</button></section>`;
     this.root.append(backdrop);
     const restoreDialogs = suspendOtherDialogs(this.root, backdrop.querySelector<HTMLElement>('[data-display-confirm]')!);
     let finished = false;

@@ -51,7 +51,7 @@
 #app[data-layout] main.laboratory-single-page.section-shell .debug-message-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; }
 #app[data-layout] main.laboratory-single-page.section-shell .debug-message-fields .debug-field { grid-template-columns: minmax(0, 1fr); gap: 5px; }
 #app[data-layout] main.laboratory-single-page.section-shell textarea { width: 100%; min-height: 54px; padding: 9px; color: #204d74; font: 13px 'Trebuchet MS', sans-serif; resize: vertical; }
-#app[data-layout] main.laboratory-single-page.section-shell .section-navigation { flex-basis: 38px; min-height: 38px; }
+#app#app[data-layout] main.laboratory-single-page.section-shell .section-navigation .section-back { position: static; }
 /* Keep focus around the control, with enough inset from adjacent rows. */
 #app[data-layout] main.laboratory-single-page.section-shell .debug-field:has(.is-ui-selected) { background: #e1eceb; border-radius: 10px; }
 @media (max-width: 1100px) and (min-width: 701px) {

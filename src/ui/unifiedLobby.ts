@@ -28,6 +28,12 @@ const levels: AiDifficulty[] = ['easy', 'medium', 'hard', 'expert'];
 const levelName = (level: AiDifficulty): string => text(({ easy: 'difficultyEasy', medium: 'difficultyMedium', hard: 'difficultyHard', expert: 'difficultyExpert' } as const)[level]);
 const styleName = (style: TileStyleSelection): string => style === 'random' ? text('tileRandom') : text(({ classic: 'tileClassic', 'sea-crystals': 'tileClassic', 'construction-bricks': 'tileBricks', 'pixel-adventure': 'tilePixel', 'stone-fortress': 'tileStone', marmalade: 'tileMarmalade', 'forest-mosaic': 'tileForest' } as const)[style]);
 
+function displayPlayerName(name: string): string {
+    if (!isGenericPlayerName(name)) return name;
+    const number = name.trim().match(/\d+$/u)?.[0];
+    return number ? `${copy('Игрок')} ${number}` : copy('Игрок');
+}
+
 const key = (letter: string, tone = letter.toLowerCase()): string => {
     const action = ({A:'confirm',B:'back',X:'ai',Y:'roster'} as Record<string, FaceAction>)[letter];
     return action ? faceGlyph(action, `lobby-key ${tone}`) : `<kbd class="lobby-key ${tone}">${letter}</kbd>`;
@@ -319,7 +325,7 @@ export class UnifiedLobby {
         return `<article class="lobby-card color-${color} ${draft?.typing ? 'is-typing' : ''} ${empty ? 'is-empty' : ''} ${draft ? 'is-editing' : ''} ${draft?.step === 'style' ? 'is-style-editing' : ''} ${disconnected ? 'is-disconnected' : ''}" style="--slot:${slot};--player-name-color:${playerAccentForSlot(slot)}" data-lobby-slot="${slot}" ${empty && h.mode() !== 'survival' ? 'data-empty-bot' : ''} ${!empty && !draft ? `data-edit="${slot}" role="button" tabindex="0"` : ''} aria-label="${copy(!empty && !draft ? 'Настроить участника' : 'Участник')} ${slot + 1}">
       ${draft ? this.editorMarkup(slot, draft) : empty ? `${h.mode() === 'survival' ? '<span class="lobby-plus" aria-hidden="true">+</span>' : `<button data-bot="${slot}" class="lobby-add-bot"><span class="lobby-plus" aria-hidden="true">+</span><span class="lobby-bot-label">${key('X')} ${copy('Добавить бота')}</span></button>`}<button data-join="${slot}">${key('Y')} ${copy('Присоединиться')}</button>` : `
         <div class="lobby-card-mark"><span>${bot ? copy('СОПЕРНИК') : `${copy('ИГРОК')} ${slot + 1}`}</span>${controllerIcon(bot ? 'ai' : isMobilePlayViewport() && value === 'human-1' ? 'mobile-touch' : value, getLocale())}</div>
-        <h2>${bot ? `${copy('Бот')} <small>· ${escape(levelName(value.slice(3) as AiDifficulty).toLocaleLowerCase(getLocale()))}</small>` : escape(h.names[slot]!)}</h2>
+        <h2>${bot ? `${copy('Бот')} <small>· ${escape(levelName(value.slice(3) as AiDifficulty).toLocaleLowerCase(getLocale()))}</small>` : escape(displayPlayerName(h.names[slot]!))}</h2>
         <p class="lobby-ready">${disconnected ? '⚠ ' + copy('Геймпад отключён') : '✓ ' + copy('Готов')}</p>
         ${this.stylePreview(h.styles[slot]!)}
         <button class="lobby-remove" title="${copy('Удерживайте X, чтобы удалить участника')}" data-remove="${slot}" aria-label="${copy('Удалить участника')} ${slot + 1}">×</button>`}
@@ -362,7 +368,7 @@ export class UnifiedLobby {
     private editorMarkup(slot: number, d: CardDraft): string {
         if (d.step === 'style') {
             const bot = d.controller.startsWith('ai-');
-            return `<div class="lobby-card-mark"><span>${bot ? copy('СОПЕРНИК') : `${copy('ИГРОК')} ${slot+1}`}</span>${controllerIcon(bot ? 'ai' : isMobilePlayViewport() && d.controller === 'human-1' ? 'mobile-touch' : d.controller, getLocale())}</div><h2>${bot ? `${copy('Бот')} <small>· ${escape(levelName(d.difficulty).toLocaleLowerCase(getLocale()))}</small>` : escape(d.name)}</h2><p class="lobby-ready">✓ ${copy('Готов')}</p>${this.styleMarkup(d,slot)}<button class="lobby-remove" data-cancel="${slot}" aria-label="${copy('Отменить настройку')}">×</button>`;
+            return `<div class="lobby-card-mark"><span>${bot ? copy('СОПЕРНИК') : `${copy('ИГРОК')} ${slot+1}`}</span>${controllerIcon(bot ? 'ai' : isMobilePlayViewport() && d.controller === 'human-1' ? 'mobile-touch' : d.controller, getLocale())}</div><h2>${bot ? `${copy('Бот')} <small>· ${escape(levelName(d.difficulty).toLocaleLowerCase(getLocale()))}</small>` : escape(displayPlayerName(d.name))}</h2><p class="lobby-ready">✓ ${copy('Готов')}</p>${this.styleMarkup(d,slot)}<button class="lobby-remove" data-cancel="${slot}" aria-label="${copy('Отменить настройку')}">×</button>`;
         }
         return `<div class="lobby-card-mark"><span>${controllerIcon(d.controller.startsWith('ai-') ? 'ai' : isMobilePlayViewport() && d.controller === 'human-1' ? 'mobile-touch' : d.controller, getLocale())} ${d.controller.startsWith('ai-') ? copy('Бот') : `${copy('Участник')} ${slot + 1}`}</span>${d.step === 'name' && !d.typing && this.nameOptions(slot,d)[d.cursor]?.kind === 'name' ? `<button data-delete-name="${escape(this.nameOptions(slot,d)[d.cursor]!.value)}" aria-label="${copy('Удалить имя')} ${escape(this.nameOptions(slot,d)[d.cursor]!.value)}">⌫</button>` : ''}<button data-cancel="${slot}" aria-label="${copy('Отменить настройку')}">×</button></div><h2 class="lobby-editor-title">${d.step === 'name' ? copy(d.typing ? 'Новое имя' : 'Выберите имя') : d.step === 'difficulty' ? copy('Сложность бота') : copy('Стиль фигур')}</h2><div class="lobby-editor-options" data-editor-options="${slot}">${d.step === 'name' ? d.typing ? this.typingMarkup(d) : this.wheelMarkup(slot,d) : d.step === 'difficulty' ? levels.map(level => `<button data-level="${level}" data-default-choice="${d.difficulty === level}">${escape(levelName(level))}</button>`).join('') : this.styleMarkup(d,slot)}</div>${d.typing ? `<div class="lobby-editor-hint"><button data-typed-done ${this.nameTaken(slot,d.name)?'disabled':''}>${key('Y')} ${copy('Применить')}</button><button data-typing-back>${key('B')} ${copy('Отменить ввод')}</button></div>` : ''}`;
     }
